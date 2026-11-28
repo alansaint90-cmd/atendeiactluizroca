@@ -2,7 +2,7 @@ import { fusoCt } from "./calendario";
 /** Resolve somente escolhas curtas e explícitas entre os horários já apresentados. */
 export function escolherHorario(texto: string, opcoes: {inicio:string}[]): number | "ambigua" | null {
   let t=texto.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim();
-  const ordinal=t.match(/^(?:(?:a|opcao)\s+)?(primeira|segunda|[12])[.!\s]*$/);
+  const ordinal=t.match(/^(?:(?:a|opcao)\s+)?(primeira|segunda|[1-6])[.!\s]*$/);
   if (ordinal) { const n=ordinal[1]==="primeira"?1:ordinal[1]==="segunda"?2:Number(ordinal[1]); return opcoes[n-1]?n:null; }
   const numeros:Record<string,string>={seis:"6",sete:"7",oito:"8",nove:"9",dez:"10",onze:"11",doze:"12"};
   t=t.replace(/\b(seis|sete|oito|nove|dez|onze|doze)\b/g,v=>numeros[v]);

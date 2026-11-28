@@ -1,6 +1,7 @@
 import { PERGUNTA_RETOMADA_AGENDAMENTO } from '../ct/equipamentos';
 import { PERGUNTA_AGENDAR_EXPERIMENTAL, PERGUNTA_MODALIDADES } from '../ct/modalidades';
 import { PERGUNTA_AJUDA_CT, PERGUNTA_FAZER_AGENDAMENTO_CT, PERGUNTA_MATRICULA_CT, PERGUNTA_VISITA_CT } from '../ct/proximo-passo';
+import { PERGUNTA_HORARIOS_CRIANCAS, PERGUNTA_OUTRO_PERIODO_CRIANCAS } from '../aulas/oferta-experimental';
 /** Divide em parágrafos e frases, preservando o texto e os IDs de cada envio. */
 export function dividirResposta(texto: string, limite = 450): string[] {
   const partes: string[] = [];
@@ -20,6 +21,7 @@ export function dividirResposta(texto: string, limite = 450): string[] {
 /** Preserva os três balões da confirmação da experimental. */
 export function mensagensDaAula(texto: string): string[] {
   if (texto.startsWith("Aqui estão os horários")) return mensagensInformativasCt(texto);
+  if ([PERGUNTA_HORARIOS_CRIANCAS, PERGUNTA_OUTRO_PERIODO_CRIANCAS].some(pergunta => texto.endsWith(`\n\n${pergunta}`))) return mensagensInformativasCt(texto);
   const perguntasSeparadas = [PERGUNTA_RETOMADA_AGENDAMENTO, PERGUNTA_AGENDAR_EXPERIMENTAL, PERGUNTA_MODALIDADES, PERGUNTA_AJUDA_CT, PERGUNTA_FAZER_AGENDAMENTO_CT, PERGUNTA_MATRICULA_CT, PERGUNTA_VISITA_CT];
   if (perguntasSeparadas.some(pergunta => texto.endsWith(`\n\n${pergunta}`))) {
     return texto.split("\n\n").flatMap(parte => dividirResposta(parte));

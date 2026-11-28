@@ -14,7 +14,7 @@ import { extrairNomeInformado, instrucoesComNome, respostaComNome, personaDoAgen
 import { deveConsultarAgenda } from "../consultas/intencao";
 import { correspondeAoGatilho } from "./ativacao";
 import { mensagensDaConsulta } from "../consultas/fluxo";
-import { INSTANCIA_CT } from "../ct/recepcao";
+import { ABERTURA_CT, instanciaDoCt, mensagemAnuncioCt } from "../ct/recepcao";
 import { CANCELAMENTO_CONCLUIDO } from "../aulas/orientacao-cancelamento";
 
 export interface DeliveryState { escalar?: boolean; fluxo?: {id:string;versao:number}; status: "gerando" | "gerada" | "enviando" | "enviada" | "incerta" | "falhou"; attempts: number; reply?: string; partes?: string[]; providerIds?: string[]; transcript?: string; code?: string; configHash?: string; providerId?: string; transferencia?: boolean; consulta?: boolean }
@@ -98,21 +98,29 @@ export async function processMessage(message: IncomingMessage, config: AgentConf
       const instrucoes = `${memoria}\n${instrucoesComNome(config.AI_SYSTEM_PROMPT, nome, historico.length === 0, !config.agendaAulas)}\nResponda primeiro à pergunta atual do cliente, de forma direta e objetiva. Não condicione informações sobre valor, pagamento, endereço da clínica, atendimento ou disponibilidade ao preenchimento do cadastro. Depois de esclarecer a dúvida, retome o fluxo na etapa em que parou, perguntando apenas o próximo dado pendente, sem reiniciar a conversa nem pedir novamente dados já informados. Se o cliente não quiser continuar, respeite a decisão. Não repita perguntas de cadastro no lugar da resposta solicitada. Não use o nome da assistente como rótulo ou prefixo das mensagens. Preserve a apresentação natural no início da conversa.`;
       // Preservar o histórico armazenado, mas não ensinar novamente uma persona ou roteiro antigo.
       const contextoAtual = persona ? historico.filter(turno => turno.role === "user" || turno.revisao === revisao) : historico;
-      const saudacao = /^(?:oi+|ol[aá]+|bom dia|boa tarde|boa noite)[\s!.😊👋]*$/iu.test((transcript ?? message.text).trim());
-      const recepcaoCt = config.agendaAulas && config.EVOLUTION_INSTANCE_NAME === INSTANCIA_CT;
+      const textoOriginal = transcript ?? message.text;
+      const saudacao = /^(?:oi+|ol[aá]+|bom dia|boa tarde|boa noite)[\s!.😊👋]*$/iu.test(textoOriginal.trim());
+      const recepcaoCt = config.agendaAulas && instanciaDoCt(config.EVOLUTION_INSTANCE_NAME);
       const reservaEmAberto = /RESERVAS CONFIRMADAS NO BANCO/.test(memoria);
-      if (!historico.length && !message.midia && (!recepcaoCt || !reservaEmAberto)
-        && (((!nome || recepcaoCt) && saudacao) || Boolean(config.AI_ACTIVATION_TRIGGER && correspondeAoGatilho(message, config.AI_ACTIVATION_TRIGGER)))
+      const fragmentos = textoOriginal.split("\n");
+      const anuncioCt = recepcaoCt && fragmentos.some(mensagemAnuncioCt);
+      const textoAtendimento = anuncioCt ? fragmentos.filter(parte => !mensagemAnuncioCt(parte)).join("\n").trim() : textoOriginal;
+      const boasVindas = recepcaoCt && (!message.midia || Boolean(transcript))
+        && (anuncioCt || !reservaEmAberto && historico.every(t => t.role === "user"));
+      const somenteAbertura = boasVindas && (saudacao || !textoAtendimento);
+      if (somenteAbertura) partes = ABERTURA_CT;
+      else if (!recepcaoCt && !historico.length && !message.midia
+        && ((!nome && saudacao) || Boolean(config.AI_ACTIVATION_TRIGGER && correspondeAoGatilho(message, config.AI_ACTIVATION_TRIGGER)))
         && config.openingMessages?.length) partes = config.openingMessages;
-      const pediuHumano = Boolean(config.agendaAulas && config.atendimento?.transferHuman && solicitaHumanoCt(transcript ?? message.text));
-      const textoAgenda=contextualizarRespostaIdade(contextualizarGradeDia(aceiteConsulta(transcript ?? message.text,historico) ?? transcript ?? message.text,historico),historico);
-      const respostaAula = config.agendaAulas && !pediuHumano ? await port.aulaExperimental?.(textoAgenda) : null;
-      if (!respostaAula && recepcaoCt && historico.length && saudacao && !message.midia && !reservaEmAberto) {
+      const pediuHumano = Boolean(config.agendaAulas && config.atendimento?.transferHuman && solicitaHumanoCt(textoAtendimento));
+      const textoAgenda=contextualizarRespostaIdade(contextualizarGradeDia(aceiteConsulta(textoAtendimento,historico) ?? textoAtendimento,historico),historico);
+      const respostaAula = config.agendaAulas && !pediuHumano && !somenteAbertura ? await port.aulaExperimental?.(textoAgenda) : null;
+      if (!respostaAula && recepcaoCt && !boasVindas && historico.length && saudacao && !message.midia && !reservaEmAberto) {
         const ultima = historico.at(-1);
         const voltouAposCancelar = ultima?.role === "assistant" && ultima.content.trim() === CANCELAMENTO_CONCLUIDO;
         partes = voltouAposCancelar ? config.openingMessages : ["Oi! Como posso te ajudar?"];
       }
-      if (!respostaAula && !historico.length && !message.midia && !reservaEmAberto) {
+      if (!respostaAula && !somenteAbertura && !historico.length && !message.midia && !reservaEmAberto) {
         const entrada = await port.fluxoEntrada?.(transcript ?? message.text);
         if(entrada){fluxo={id:entrada.id,versao:entrada.versao};partes=entrada.mensagens;}
       }
@@ -121,7 +129,7 @@ export async function processMessage(message: IncomingMessage, config: AgentConf
         cadastro = await port.cadastroConsulta(transcript ?? message.text, true);
       }
       const gerada = pediuHumano ? {transferir:true as const} : cadastro ?? (partes ? partes.join("\n\n") : message.midia && config.atendimento?.transferMedia ? { transferir: true as const }
-        : await port.generate({ ...config, AI_SYSTEM_PROMPT: instrucoes }, contextoAtual, transcript ?? message.text));
+        : await port.generate({ ...config, AI_SYSTEM_PROMPT: instrucoes }, contextoAtual, textoAtendimento));
       if (cadastro) { consulta = true; partes = undefined; reply = cadastro; }
       else if (typeof gerada !== "string" && "falhaAtendimento" in gerada) {
         throw new FalhaAtendimento("inconsistencia_identificada_ia");
@@ -145,6 +153,10 @@ export async function processMessage(message: IncomingMessage, config: AgentConf
       }
       if (consulta) partes = mensagensDaConsulta(reply);
       if (respostaAula) partes = mensagensDaAula(reply);
+      if (boasVindas && !somenteAbertura && !transferencia && reply !== ABERTURA_CT.join("\n\n")) {
+        partes = [...ABERTURA_CT, ...(partes ?? dividirResposta(reply))];
+        reply = partes.join("\n\n");
+      }
     }
     catch (error) {
       const code = error instanceof ProviderError || error instanceof FalhaAtendimento ? error.code : "geracao_falhou";

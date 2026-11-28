@@ -8,6 +8,7 @@ import { systemUserId } from "../src/lib/db/bootstrap";
 import { assumirConversa, enviarManual, atendimentoHumanoAtivo, excluirMensagemDoHistorico } from "../src/lib/atendimento/atendimento";
 import { receberOperacao } from "../src/lib/operacao/receber";
 import { consultarOperacao } from "../src/lib/operacao/consultas";
+import { excluirMensagemNoWhatsApp } from "../src/lib/atendimento/exclusao-whatsapp";
 
 test("envio humano exige titular autorizado, pausa IA e não repete entregas incertas", async () => {
   const cliente=new PGlite(), banco=drizzle(cliente), operador=randomUUID(), outro=randomUUID();
@@ -68,4 +69,73 @@ test("envio humano exige titular autorizado, pausa IA e não repete entregas inc
     const exclusoes=await cliente.query<{modified_by:string}>("SELECT modified_by FROM atendeia_audit_logs WHERE action='mensagem_excluida' AND entity_id=$1",[mensagem.id]);
     assert.deepEqual(exclusoes.rows,[{modified_by:outro}]);
   } finally {await cliente.close();}
+});
+
+test("exclusão para todos usa o chip e a mensagem do banco e bloqueia pedidos incertos ou concorrentes", async () => {
+  const cliente = new PGlite();
+  const banco = drizzle(cliente);
+  const userId = randomUUID();
+  const ator = { userId, papel: "operador" as const, nome: "Operador de teste" };
+  const jid = "15555550123@s.whatsapp.net";
+  const settings = async () => ({
+    EVOLUTION_API_URL: "https://example.invalid", EVOLUTION_API_KEY: "teste-local",
+    EVOLUTION_INSTANCE_NAME: "principal", EVOLUTION_SECOND_INSTANCE_NAME: "secundario",
+  });
+  try {
+    await applyMigrations(banco);
+    await cliente.query("INSERT INTO atendeia_users(id,name,role,enabled,modified_by) VALUES($1,'Operador de teste','operador',true,$2)", [userId, systemUserId]);
+    for (const [id, fromMe] of [["saida-1", true], ["saida-2", true], ["entrada", false]] as const) {
+      await receberOperacao(banco, { event: "messages.upsert", instance: "secundario", data: {
+        key: { id, fromMe, remoteJid: jid }, message: { conversation: id }, messageTimestamp: Math.floor(Date.now() / 1000),
+      } });
+    }
+    const [conversa] = (await consultarOperacao(banco)).conversas;
+    const alvo = (conteudo: string) => {
+      const mensagem = conversa.mensagens.find(m => m.conteudo === conteudo)!;
+      assert.equal(mensagem.podeExcluirParaTodos, conteudo !== "entrada");
+      return { id: mensagem.id, conversaId: conversa.id, atualizadoEm: mensagem.atualizadoEm };
+    };
+    let chamadas = 0;
+    const iniciou = Promise.withResolvers<void>();
+    const resposta = Promise.withResolvers<Response>();
+    const request: typeof fetch = async (url, opcoes) => {
+      chamadas++;
+      assert.equal(url, "https://example.invalid/chat/deleteMessageForEveryone/secundario");
+      assert.equal(opcoes?.method, "DELETE");
+      assert.deepEqual(JSON.parse(String(opcoes?.body)), { id: "saida-1", remoteJid: jid, fromMe: true });
+      iniciou.resolve();
+      return resposta.promise;
+    };
+    const deps = { settings, request };
+    const primeira = alvo("saida-1");
+    await assert.rejects(excluirMensagemNoWhatsApp(banco, ator, alvo("entrada"), deps), /indisponível|não está disponível/);
+    await assert.rejects(excluirMensagemNoWhatsApp(banco, ator, { ...primeira, conversaId: randomUUID() }, deps), /não está disponível/);
+    await assert.rejects(excluirMensagemNoWhatsApp(banco, ator, { ...primeira, remoteJid: jid }, deps), /Unrecognized/);
+    await assert.rejects(excluirMensagemNoWhatsApp(banco, { ...ator, userId: randomUUID() }, primeira, deps), /permissão/);
+    assert.equal(chamadas, 0);
+
+    const emAndamento = excluirMensagemNoWhatsApp(banco, ator, primeira, deps);
+    await Promise.race([iniciou.promise, emAndamento]);
+    await assert.rejects(excluirMensagemNoWhatsApp(banco, ator, primeira, deps), /Já existe um pedido/);
+    resposta.resolve(Response.json({ message: { protocolMessage: { key: { id: "saida-1" } } } }, { status: 201 }));
+    await emAndamento;
+    assert.equal(chamadas, 1);
+    assert.equal((await consultarOperacao(banco)).conversas[0].mensagens.length, 2);
+
+    const segunda = alvo("saida-2");
+    await assert.rejects(excluirMensagemNoWhatsApp(banco, ator, segunda, {
+      settings, request: async () => new Response(null, { status: 401 }),
+    }), /recusou a exclusão/);
+    await assert.rejects(excluirMensagemNoWhatsApp(banco, ator, segunda, {
+      settings, request: async () => Response.json({ message: { protocolMessage: { key: { id: "outra" } } } }),
+    }), /não confirmou a exclusão/);
+    await assert.rejects(excluirMensagemNoWhatsApp(banco, ator, segunda, deps), /Já existe um pedido/);
+    assert.deepEqual((await consultarOperacao(banco)).conversas[0].mensagens.map(m => m.conteudo).sort(), ["entrada", "saida-2"]);
+    const trilha = await cliente.query<{ action: string }>("SELECT action FROM atendeia_audit_logs WHERE action LIKE 'exclusao_whatsapp_%'");
+    assert.deepEqual(trilha.rows.map(item => item.action).sort(), [
+      "exclusao_whatsapp_aceita", "exclusao_whatsapp_recusada", ...Array(3).fill("exclusao_whatsapp_solicitada"),
+    ]);
+  } finally {
+    await cliente.close();
+  }
 });

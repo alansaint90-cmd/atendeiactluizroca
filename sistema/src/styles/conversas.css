@@ -50,13 +50,16 @@
 .conversas-balao p { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; line-height:1.65; }
 .conversas-balao time { display:block; color:#59676a; text-align:right; font-size:10px; margin-top:4px; }
 .conversas-balao-corpo { flex:1; min-width:0; }
-.conversas-balao > .fila-trigger {
+.conversas-balao > .conversas-menu-mensagem {
   display:grid; place-items:center; flex:none; width:44px; height:44px; padding:0;
-  border:0; border-radius:8px; background:transparent; color:inherit; font-size:20px; line-height:1;
+  border:0; background:transparent; box-shadow:none; color:inherit; font-size:20px; line-height:1;
 }
-.conversas-balao > .fila-trigger:hover,
-.conversas-balao > .fila-trigger[aria-expanded=true] { background:color-mix(in srgb, currentColor 12%, transparent); }
+.conversas-balao > .conversas-menu-mensagem:hover { background:transparent; box-shadow:none; }
 .fila-portal > .conversas-excluir { color:var(--red); }
+.conversas-exclusao-opcoes { display:grid; gap:10px; margin:0; padding:0; border:0; }
+.conversas-exclusao-opcoes label { display:flex; align-items:flex-start; gap:10px; min-height:44px; padding:6px 0; font-weight:600; }
+.conversas-exclusao-opcoes input[type=radio] { width:16px; height:16px; min-height:0; margin:3px 0 0; flex:none; accent-color:var(--primary); }
+.conversas-exclusao-opcoes small { display:block; margin-top:3px; color:var(--muted); font-size:12px; font-weight:400; }
 .conversas-retorno { margin:0; padding:8px 16px; background:var(--surface); font-size:13px; }
 .conversas-retorno[role=status] { color:var(--green); }
 .conversas-retorno[role=alert] { color:var(--red); }

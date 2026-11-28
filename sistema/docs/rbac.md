@@ -30,7 +30,7 @@ antes de virar codigo.
 
 O player da caixa de entrada usa `GET /api/conversas/mensagens/[id]/audio`, com sessão autenticada e papel mínimo `operador`, igual à leitura das conversas. O servidor valida a mensagem e o chip, recupera a mídia sem expor credenciais e registra `audio_conversa_acessado` na auditoria.
 
-A exclusão de uma mensagem do painel exige `operador` ou superior. O servidor valida a mensagem na conversa indicada e registra `mensagem_excluida` na auditoria.
+As ações `excluirMensagemConversa` e `excluirMensagemParaTodos` exigem `operador` ou superior. O servidor valida a mensagem na conversa indicada e registra `mensagem_excluida` na auditoria. Pedidos de exclusão para todos usam o chip, o destinatário e o ID do provedor registrados no banco. A auditoria registra a solicitação e o resultado confirmado, quando disponível.
 
 | Recurso | Ler | Criar | Alterar | Excluir |
 |---------|-----|-------|---------|---------|

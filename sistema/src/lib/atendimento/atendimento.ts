@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { z } from "zod";
-import { linhas,type BancoSql } from "../db/porta";
+import { linhas,type BancoSql,type TransacaoSql } from "../db/porta";
 import { autorizar,auditar } from "./comum";
 import type { SessaoAtiva } from "../auth/permissoes";
 import { ErroDeNegocio } from "../acao";
@@ -11,17 +11,23 @@ import { enviarMidiaManual,midiaManualSchema,validarMidiaManual } from "./midia-
 import { messages } from "../db/schema";
 import { marcaDeExclusao, travaDeColisao } from "../db/soft-delete";
 
-const alvoMensagemConversa = z.strictObject({ id: z.uuid(), conversaId: z.uuid(), atualizadoEm: z.iso.datetime({ offset: true }) });
+export const alvoMensagemConversa = z.strictObject({ id: z.uuid(), conversaId: z.uuid(), atualizadoEm: z.iso.datetime({ offset: true }) });
 export type AlvoMensagemConversa = z.infer<typeof alvoMensagemConversa>;
+export type EscopoExclusaoMensagem = "painel" | "todos";
 
 export async function excluirMensagemDoHistorico(banco: BancoSql, ator: SessaoAtiva, entrada: unknown) {
   const alvo = alvoMensagemConversa.parse(entrada);
   return banco.transaction(async tx => {
     const autor = await autorizar(tx, ator);
-    const exclusao = marcaDeExclusao(autor);
-    // Preserva a precisão original de updated_at nas mensagens do schema legado.
-    const trava = travaDeColisao({ id: messages.id, updated_at: messages.updatedAt, is_deleted: messages.isDeleted }, alvo.id, alvo.atualizadoEm);
-    const [mensagem] = linhas<{ id: string }>(await tx.execute(sql`
+    await marcarMensagemExcluida(tx, autor, alvo);
+  });
+}
+
+export async function marcarMensagemExcluida(tx: TransacaoSql, autor: string, alvo: AlvoMensagemConversa) {
+  const exclusao = marcaDeExclusao(autor);
+  // Preserva a precisão original de updated_at nas mensagens do schema legado.
+  const trava = travaDeColisao({ id: messages.id, updated_at: messages.updatedAt, is_deleted: messages.isDeleted }, alvo.id, alvo.atualizadoEm);
+  const [mensagem] = linhas<{ id: string }>(await tx.execute(sql`
       UPDATE ${messages} SET is_deleted=${exclusao.is_deleted}, deleted_at=${exclusao.deleted_at.toISOString()}::timestamptz,
         updated_at=${exclusao.updated_at.toISOString()}::timestamptz, modified_by=${exclusao.modified_by}, version=version+1
       WHERE ${trava} AND conversation_id=${alvo.conversaId}
@@ -31,10 +37,9 @@ export async function excluirMensagemDoHistorico(banco: BancoSql, ator: SessaoAt
           WHERE c.id=${alvo.conversaId} AND NOT c.is_deleted AND NOT ch.is_deleted AND NOT p.is_deleted
         )
       RETURNING id`));
-    if (!mensagem) throw new ErroDeNegocio("A mensagem foi alterada ou já foi excluída. Atualize a conversa e tente novamente.");
-    await tx.execute(sql`INSERT INTO atendeia_audit_logs(action,entity_type,entity_id,changed_fields,modified_by)
-      VALUES ('mensagem_excluida','mensagem',${mensagem.id},'["is_deleted","deleted_at"]'::jsonb,${autor})`);
-  });
+  if (!mensagem) throw new ErroDeNegocio("A mensagem foi alterada ou já foi excluída. Atualize a conversa e tente novamente.");
+  await tx.execute(sql`INSERT INTO atendeia_audit_logs(action,entity_type,entity_id,changed_fields,modified_by)
+    VALUES ('mensagem_excluida','mensagem',${mensagem.id},'["is_deleted","deleted_at"]'::jsonb,${autor})`);
 }
 
 export async function atendimentoHumanoAtivo(banco:BancoSql,instancia:string,numero:string) {

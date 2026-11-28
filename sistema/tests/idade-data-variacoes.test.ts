@@ -4,11 +4,15 @@ import {PGlite} from '@electric-sql/pglite';
 import {drizzle} from 'drizzle-orm/pglite';
 import type Redis from 'ioredis';
 import {applyMigrations} from '../src/lib/db/migrate';
-import {idadeParticipanteInformada,idadesNegadas,contextualizarRespostaIdade} from '../src/lib/aulas/idade-informada';
+import {idadeParticipanteInformada,idadesDeCriancasInformadas,idadesNegadas,contextualizarRespostaIdade} from '../src/lib/aulas/idade-informada';
 import {identificarParticipante} from '../src/lib/aulas/participante';
 import {interpretarDataCt,dataLocalCt} from '../src/lib/aulas/calendario';
 import {agendaAulasDoAgente} from '../src/lib/aulas/agente';
 import {consultarAulas} from '../src/lib/aulas/repository';
+import {elegivelParaExperimental} from '../src/lib/aulas/schema';
+import {ABERTURA_CT} from '../src/lib/ct/recepcao';
+import {processMessage,type DeliveryState} from '../src/lib/agent/processor';
+import type {AgentConfig} from '../src/lib/agent/config';
 
 test('idade com e sem anos, por extenso e número isolado somente na etapa de idade',()=>{
  for(const texto of ['Eu tenho 23','tenho vinte e três','23 anos','vinte e três anos','minha idade é 23','estou com 23','Nome Sobrenome, 23 anos'])assert.equal(idadeParticipanteInformada(texto)?.[1],'23',texto);
@@ -24,6 +28,16 @@ test('idade com e sem anos, por extenso e número isolado somente na etapa de id
  assert.equal(contextualizarRespostaIdade('23/11',[{role:'assistant',content:'Qual é a idade?'}]),'23/11');
  for(const texto of ['Se for para o meu filho de 9?','Se for pro meu filho de nove','Se for para meu filho que tem nove','É para minha filha de nove anos','minha neta com nove','para criança de 9'])assert.equal(idadeParticipanteInformada(texto)?.[1],'9',texto);
  for(const texto of ['Se meu filho tivesse 9 anos','Se eu tivesse 9 anos','Se for para meu filho de 9/11','Meu filho de 9 meses','Ele tem de 9 a 10 anos','Meu filho de 9 e minha filha de 7'])assert.equal(idadeParticipanteInformada(texto),null,texto);
+});
+
+test('idades de crianças diferentes são lidas separadamente, inclusive por extenso',()=>{
+ for(const texto of ['6 e 10 anos','Sobre turmas Kids\n6 e 10 anos','Tenho filhos de seis e dez anos','Meu filho de 6 e minha filha de 10']) {
+  assert.deepEqual(idadesDeCriancasInformadas(texto),[6,10],texto);
+  assert.equal(idadeParticipanteInformada(texto),null,texto);
+ }
+ for(const texto of ['Ele tem 6 ou 10 anos','De 6 a 10 anos','Se eles tivessem 6 e 10 anos','Às 06:10','23/11 e 24/11','Ele tem 10 anos']) {
+  assert.deepEqual(idadesDeCriancasInformadas(texto),[],texto);
+ }
 });
 
 test('datas numéricas, por extenso e relativas usam o calendário atual sem confundir idade',()=>{
@@ -69,5 +83,38 @@ test('resposta curta de idade avança sem repetir pergunta nem perder Muay Thai;
   assert.equal(atualizado.consulta.idade,23);assert.equal(atualizado.dataSolicitada,'2026-11-24');
   assert.ok(atualizado.opcoes.every((o:{inicio:string})=>dataLocalCt(Date.parse(o.inicio))==='2026-11-24'));
   assert.equal(JSON.stringify(await consultarAulas(banco)),antes,'consulta preserva grade e reservas');
+
+  const consultaKids=agendaAulasDoAgente(banco,redis,'lease','criancas','5571000000002',async()=>true);
+  const anuncio='Olá! Tenho interesse e queria mais informações, por favor.';
+  let entrega:DeliveryState|null=null;
+  const baloes:string[]=[];
+  const config:AgentConfig={AI_ENABLED:'true',AI_SYSTEM_PROMPT:'Atenda no CT.',OPENAI_API_KEY:'teste',OPENAI_MODEL:'modelo',
+   EVOLUTION_API_KEY:'teste',EVOLUTION_API_URL:'https://example.invalid',EVOLUTION_INSTANCE_NAME:'luizroca',REDIS_URL:'redis://localhost:6379',agendaAulas:true};
+  assert.equal(await processMessage({identity:'anuncio-kids',conversation:'criancas',number:'5571000000002',text:`${anuncio}\nSobre turmas Kids\n6 e 10 anos`,timestamp:Date.now()/1000},config,{
+   read:async()=>entrega,write:async s=>{entrega=s;},complete:async s=>{entrega=s;},enabled:async()=>true,
+   history:async()=>[{role:'user',content:anuncio},{role:'user',content:'Sobre turmas Kids'}],aulaExperimental:consultaKids,
+   generate:async()=>{throw Error('Os horários devem vir da agenda.');},send:async(_c,_n,parte)=>{baloes.push(parte);return `teste-${baloes.length}`;},
+  }),'enviada');
+  assert.deepEqual(baloes.slice(0,2),ABERTURA_CT);
+  assert.equal(baloes.length,4);
+  assert.match(baloes[2],/1\. Pra criança de 6 anos, temos Taekwondo.+\n2\. Pra criança de 10 anos, temos Taekwondo/);
+  assert.equal(baloes[3],'Qual o melhor horário pra vocês?');
+  const {aulas}=await consultarAulas(banco);
+  const lerOpcoes=()=>JSON.parse(cache.get('atendeia:{evolution}:cadastro-aula:criancas')!).opcoes;
+  const opcoesKids=lerOpcoes();
+  for (const opcao of opcoesKids) {
+   assert.ok(elegivelParaExperimental(aulas.find(a=>a.id===opcao.aulaId)!,opcao.idadeParticipante));
+   assert.ok(Date.parse(opcao.inicio)>Date.now());
+  }
+  assert.match((await consultaKids('Outros horários'))!,/6 anos[\s\S]*10 anos/);
+  assert.ok(lerOpcoes().every((o:{inicio:string;idadeParticipante:number})=>!opcoesKids.some((a:typeof o)=>a.idadeParticipante===o.idadeParticipante && a.inicio===o.inicio)));
+  assert.match((await consultaKids('1'))!,/nome completo da criança de 6 anos/);
+  assert.match((await consultaKids('Aluno Exemplo',{acao:'preparar',opcao:1,nome:'Aluno Exemplo',idade:10,responsavel:'Responsável Teste'}))!,/horário foi oferecido para a criança de 6 anos/);
+  assert.equal((await consultarAulas(banco)).reservas.length,0);
+  assert.match((await consultaKids('Aluno Exemplo',{acao:'preparar',opcao:1,nome:'Aluno Exemplo',idade:null,responsavel:'Responsável Teste'}))!,/está agendada/);
+  assert.match((await consultaKids('2'))!,/nome completo da criança de 10 anos/);
+  const reservasKids=(await consultarAulas(banco)).reservas;
+  assert.equal(reservasKids.length,1);
+  assert.equal(reservasKids[0].idade,6);
  }finally{Date.now=clock;await cliente.close();}
 });

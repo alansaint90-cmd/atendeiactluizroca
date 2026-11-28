@@ -102,7 +102,7 @@ A modalidade informada no início fica no cadastro temporário Redis por sete di
 
 Na caixa de entrada, manter o nome somente na barra superior, sem título duplicado acima das conversas. A área de atendimento ocupa a altura restante da janela, com margem interna compacta de 12 px e rolagem interna do histórico e da lista. Preservar a navegação entre lista e conversa no celular e os espaçamentos das demais páginas.
 
-O menu de cada mensagem recebida ou enviada permite excluí-la do histórico do painel após confirmação. A ação `excluirMensagemConversa` exige operador ou superior e valida a mensagem, a conversa e a versão aberta na tela. A exclusão é lógica, com auditoria na mesma transação e sem chamada ao WhatsApp. Eventos repetidos não restauram a mensagem excluída.
+O menu de cada mensagem abre uma janela com o alcance da exclusão. **Excluir só do painel** faz exclusão lógica com auditoria local. **Excluir para todos** pede à Evolution a revogação de uma mensagem enviada pelo chip da conversa. O histórico só oculta a mensagem após uma resposta da Evolution vinculada ao ID solicitado. O pedido aceito está sujeito às regras do WhatsApp nos aparelhos. Pedidos concorrentes e resultados incertos ficam bloqueados contra repetição. **Excluir para mim**, no WhatsApp, está disponível diretamente no aplicativo. As duas ações do painel exigem operador ou superior e validam a mensagem, a conversa e a versão aberta na tela. Eventos repetidos não restauram a mensagem excluída.
 
 ## Campanhas e central de mensagens — 18/11/2026
 
@@ -179,6 +179,10 @@ Todas as aulas cadastradas podem receber experimental, respeitando idade e dispo
 ## Recepção da Luísa — 15/11/2026
 
 Novo atendimento do CT recebe a recepção em dois balões. O primeiro apresenta a Luísa como assistente do Centro de Treinamento Luiz Roca e pergunta como pode ajudar. O segundo pergunta se a pessoa quer saber sobre as aulas ou agendar uma experimental. Só pergunte para quem é a aula quando houver intenção de agendar e esse dado ainda faltar. O fluxo de anúncio padrão usa a mesma abertura. A saudação após um cancelamento concluído pode iniciar novo atendimento, com prioridade para qualquer outra reserva ativa. Em conversa em andamento, retome o contexto. As versões antigas conhecidas da abertura são ajustadas na leitura, mantendo o histórico e as demais configurações.
+
+Nos chips `ctluizroca` e `luizroca`, envie os dois balões também quando a primeira mensagem já trouxer uma dúvida, ou quando chegar a frase de anúncio “Olá! Tenho interesse e queria mais informações, por favor.”. Se houver outros detalhes no mesmo lote, responda com eles depois da abertura. O anúncio não apaga o contexto de uma conversa em andamento.
+
+Se o responsável informar idades distintas, como “6 e 10 anos”, consulte uma opção real por criança e identifique para qual idade é cada horário. Envie “Qual o melhor horário pra vocês?” em outro balão. A escolha de horário mantém a idade ligada à opção, e a reserva exige os dados do participante e do responsável.
 
 ## Agenda integrada e continuidade — 15/11/2026
 

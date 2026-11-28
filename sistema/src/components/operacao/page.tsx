@@ -1,8 +1,8 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { carregarOperacao } from "@/lib/actions/operacao";
-import { excluirMensagemConversa } from "@/lib/actions/atendimento";
-import type { AlvoMensagemConversa } from "@/lib/atendimento/atendimento";
+import { excluirMensagemConversa, excluirMensagemParaTodos } from "@/lib/actions/atendimento";
+import type { AlvoMensagemConversa, EscopoExclusaoMensagem } from "@/lib/atendimento/atendimento";
 import type { ResumoOperacional } from "@/lib/operacao/consultas";
 import { PainelOperacionalPage } from "./painel";
 import { AtendimentoManual } from "../conversas/atendimento";
@@ -39,8 +39,8 @@ function ListaOperacionalPage({ rota }: { rota: string }) {
     return () => { window.clearTimeout(timer); window.clearInterval(atualizacao); invalidarConsulta(); };
   }, [carregar, rotaOperacional, invalidarConsulta]);
 
-  async function excluirMensagem(alvo: AlvoMensagemConversa) {
-    const resultado = await excluirMensagemConversa(alvo);
+  async function excluirMensagem(alvo: AlvoMensagemConversa, escopo: EscopoExclusaoMensagem) {
+    const resultado = escopo === "todos" ? await excluirMensagemParaTodos(alvo) : await excluirMensagemConversa(alvo);
     if (resultado.ok) {
       definirDados(atuais => atuais && { ...atuais, conversas: atuais.conversas.map(conversa =>
         conversa.id === alvo.conversaId

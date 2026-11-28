@@ -5,15 +5,15 @@ import { AudioMensagem } from "./audio-mensagem";
 import { MenuFila } from "../agendamentos/menu-fila";
 import { ModalConfirmacaoBlock } from "../modal-confirmacao-block";
 import type { Resultado } from "@/lib/acao";
-import type { AlvoMensagemConversa } from "@/lib/atendimento/atendimento";
+import type { AlvoMensagemConversa, EscopoExclusaoMensagem } from "@/lib/atendimento/atendimento";
 import type { ModoAtendimento } from "@/lib/atendimento/status";
 
-export interface MensagemConversa { id: string; conteudo: string | null; direcao: string; instante: string; atualizadoEm?: string; tipo?:string }
+export interface MensagemConversa { id: string; conteudo: string | null; direcao: string; instante: string; atualizadoEm?: string; tipo?:string; podeExcluirParaTodos?: boolean }
 export interface ConversaLista { id: string; nome: string; telefone: string | null; canal: string; status: string; modoAtendimento?:ModoAtendimento; fotoUrl?: string | null; mensagens: MensagemConversa[] }
 interface CaixaEntradaProps {
   conversas: ConversaLista[]; selecionada: string; aoSelecionar: (id: string) => void;
   resposta?: ReactNode; atualizar: () => void; atualizando?: boolean;
-  excluirMensagem?: (alvo: AlvoMensagemConversa) => Promise<Resultado<void>>;
+  excluirMensagem?: (alvo: AlvoMensagemConversa, escopo: EscopoExclusaoMensagem) => Promise<Resultado<void>>;
 }
 const normalizar = (texto: string) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
 const hora = (instante: string) => new Date(instante).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
@@ -26,10 +26,12 @@ const audio=(m:MensagemConversa)=>m.tipo==='audio'||/^\[(?:audio|áudio)\]$/iu.t
 export function CaixaEntrada({ conversas, selecionada, aoSelecionar, resposta, atualizar, atualizando = false, excluirMensagem }: CaixaEntradaProps) {
   const [busca, definirBusca] = useState("");
   const [aberta, definirAberta] = useState(false);
-  const [alvoExclusao, definirAlvoExclusao] = useState<AlvoMensagemConversa | null>(null);
+  const [alvoExclusao, definirAlvoExclusao] = useState<{ alvo: AlvoMensagemConversa; permiteTodos: boolean } | null>(null);
+  const [escopo, definirEscopo] = useState<EscopoExclusaoMensagem | null>(null);
   const [excluindo, definirExcluindo] = useState(false);
   const [retorno, definirRetorno] = useState<{ erro: boolean; texto: string } | null>(null);
   const buscaId = useId();
+  const escopoId = useId();
   const campoBusca = useRef<HTMLInputElement>(null), titulo = useRef<HTMLHeadingElement>(null);
   const historico = useRef<HTMLDivElement>(null), acompanhar = useRef(true), anterior = useRef(""), estavaAberta = useRef(false);
   const conversa = conversas.find(c => c.id === selecionada) ?? conversas[0];
@@ -46,16 +48,17 @@ export function CaixaEntrada({ conversas, selecionada, aoSelecionar, resposta, a
 
   function fecharExclusao() {
     definirAlvoExclusao(null);
+    definirEscopo(null);
     requestAnimationFrame(() => historico.current?.focus({ preventScroll: true }));
   }
 
   async function confirmarExclusao() {
-    if (!excluirMensagem || !alvoExclusao || excluindo) return;
+    if (!excluirMensagem || !alvoExclusao || !escopo || excluindo) return;
     definirExcluindo(true);
     try {
-      const resultado = await excluirMensagem(alvoExclusao);
+      const resultado = await excluirMensagem(alvoExclusao.alvo, escopo);
       definirRetorno(resultado.ok
-        ? { erro: false, texto: "Mensagem excluída do histórico." }
+        ? { erro: false, texto: escopo === "todos" ? "A Evolution aceitou o pedido de exclusão para todos. Mensagem removida do painel." : "Mensagem excluída do histórico." }
         : { erro: true, texto: resultado.erro });
     } catch {
       definirRetorno({ erro: true, texto: "Não foi possível confirmar a exclusão. Atualize a conversa para conferir." });
@@ -97,18 +100,41 @@ export function CaixaEntrada({ conversas, selecionada, aoSelecionar, resposta, a
               {audio(m)?<AudioMensagem id={m.id} recebida={m.direcao==='inbound'}/>:<p>{m.conteudo || "Mensagem sem texto"}</p>}
               <time dateTime={m.instante}>{hora(m.instante)}</time>
             </div>
-            {excluirMensagem && m.atualizadoEm && <MenuFila rotulo={`Opções da mensagem ${m.direcao === "inbound" ? "recebida" : "enviada"} às ${hora(m.instante)}`}>
+            {excluirMensagem && m.atualizadoEm && <MenuFila compacto className="conversas-menu-mensagem" rotulo={`Opções da mensagem ${m.direcao === "inbound" ? "recebida" : "enviada"} às ${hora(m.instante)}`}>
               <button type="button" role="menuitem" className="conversas-excluir" onClick={() => {
                 definirRetorno(null);
-                definirAlvoExclusao({ id: m.id, conversaId: conversa.id, atualizadoEm: m.atualizadoEm! });
+                definirAlvoExclusao({
+                  alvo: { id: m.id, conversaId: conversa.id, atualizadoEm: m.atualizadoEm! },
+                  permiteTodos: m.podeExcluirParaTodos === true,
+                });
               }}>Excluir mensagem</button>
             </MenuFila>}
           </article></div>)}
         {!conversa.mensagens.length && <p className="conversas-vazio">Nenhuma mensagem neste atendimento.</p>}
       </div><footer className="conversas-resposta">{resposta}</footer></> : <div className="conversas-sem-selecao"><h2>Seu atendimento começa aqui</h2><p>As conversas recebidas pelo WhatsApp aparecerão ao lado.</p></div>}
     </div>
-    <ModalConfirmacaoBlock aberto={Boolean(alvoExclusao)} titulo="Excluir mensagem"
-      mensagem="A mensagem será removida do histórico do painel. A cópia no WhatsApp continuará disponível."
-      carregando={excluindo} textoConfirmar="Excluir mensagem" onCancelar={fecharExclusao} onConfirmar={() => void confirmarExclusao()} />
+    <ModalConfirmacaoBlock aberto={Boolean(alvoExclusao)} compacto titulo="Excluir mensagem"
+      mensagem="Escolha onde quer excluir esta mensagem."
+      carregando={excluindo} confirmacaoDesabilitada={!escopo} textoConfirmar="Excluir mensagem"
+      onCancelar={fecharExclusao} onConfirmar={() => void confirmarExclusao()}>
+      <fieldset className="conversas-exclusao-opcoes" disabled={excluindo}>
+        <label>
+          <input type="radio" name={escopoId} aria-label="Excluir para todos" checked={escopo === "todos"} onChange={() => definirEscopo("todos")}
+            disabled={!alvoExclusao?.permiteTodos} aria-describedby={`${escopoId}-todos`} />
+          <span>Excluir para todos<small id={`${escopoId}-todos`}>{alvoExclusao?.permiteTodos
+            ? "Pede ao WhatsApp que apague a mensagem para todos. Sujeito ao prazo do WhatsApp."
+            : "Disponível apenas para mensagens enviadas pelo chip."}</small></span>
+        </label>
+        <label>
+          <input type="radio" name={escopoId} aria-label="Excluir para mim" disabled aria-describedby={`${escopoId}-mim`} />
+          <span>Excluir para mim<small id={`${escopoId}-mim`}>Use esta opção diretamente no aplicativo do WhatsApp.</small></span>
+        </label>
+        <label>
+          <input type="radio" name={escopoId} aria-label="Excluir só do painel" checked={escopo === "painel"} onChange={() => definirEscopo("painel")}
+            aria-describedby={`${escopoId}-painel`} />
+          <span>Excluir só do painel<small id={`${escopoId}-painel`}>Remove do histórico do painel. A mensagem continua no WhatsApp.</small></span>
+        </label>
+      </fieldset>
+    </ModalConfirmacaoBlock>
   </section>;
 }

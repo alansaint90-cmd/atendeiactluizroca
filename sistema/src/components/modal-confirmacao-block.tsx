@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -23,6 +23,9 @@ interface ModalConfirmacaoBlockProps {
   /** Trava os botoes enquanto a action roda. */
   carregando?: boolean;
   textoConfirmar?: string;
+  children?: ReactNode;
+  compacto?: boolean;
+  confirmacaoDesabilitada?: boolean;
 }
 
 /**
@@ -47,6 +50,9 @@ function Corpo({
   onCancelar,
   carregando = false,
   textoConfirmar = "Confirmar",
+  children,
+  compacto,
+  confirmacaoDesabilitada,
 }: Omit<ModalConfirmacaoBlockProps, "aberto">) {
   const [restante, setRestante] = useState(SEGUNDOS_DE_BLOCK);
 
@@ -59,11 +65,12 @@ function Corpo({
   const travado = restante > 0 || carregando;
 
   return (
-    <AlertDialogContent>
+    <AlertDialogContent size={compacto ? "sm" : "default"} className={compacto ? "max-h-[calc(100dvh-2rem)] overflow-y-auto" : undefined}>
       <AlertDialogHeader>
         <AlertDialogTitle>{titulo}</AlertDialogTitle>
         <AlertDialogDescription>{mensagem}</AlertDialogDescription>
       </AlertDialogHeader>
+      {children}
       {restante > 0 && (
         <p className="text-sm text-muted-foreground" aria-live="polite">
           Leia com atencao. Botoes liberados em {restante}s.
@@ -73,7 +80,7 @@ function Corpo({
         <Button variant="outline" disabled={travado} onClick={onCancelar}>
           Cancelar
         </Button>
-        <Button disabled={travado} onClick={onConfirmar}>
+        <Button disabled={travado || confirmacaoDesabilitada} onClick={onConfirmar}>
           {carregando ? "Processando..." : textoConfirmar}
         </Button>
       </AlertDialogFooter>

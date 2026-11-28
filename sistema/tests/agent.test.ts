@@ -438,6 +438,29 @@ test("novo atendimento após cancelamento recebe a abertura em dois balões", as
   assert.deepEqual(comReserva.sentTexts,["Olá! Você ainda tem uma experimental agendada."]);
 });
 
+test("primeiro contato do CT recebe a abertura antes de responder à pergunta", async()=>{
+  const f=fixture();
+  const configuracao=configurarAgente({...config,EVOLUTION_INSTANCE_NAME:"luizroca"},chatbotExample).data!;
+  f.port.aulaExperimental=async texto => {
+    assert.equal(texto,"A aula experimental é gratuita?");
+    return "Sim, a aula experimental é gratuita.";
+  };
+  await processMessage({...message,text:"A aula experimental é gratuita?"},configuracao,f.port);
+  assert.deepEqual(f.sentTexts,[...ABERTURA_CT,"Sim, a aula experimental é gratuita."]);
+});
+
+test("mensagem do anúncio no chip luizroca recebe a abertura padrão mesmo com histórico", async()=>{
+  const f=fixture();
+  const configuracao=configurarAgente({...config,EVOLUTION_INSTANCE_NAME:"luizroca"},chatbotExample).data!;
+  f.port.history=async()=>[{role:"assistant",content:"Uma resposta de outro atendimento."}];
+  f.port.aulaExperimental=async()=>{throw Error("A frase de anúncio sozinha não é uma consulta.");};
+  const anuncio={...message,text:"Olá! Tenho interesse e queria mais informações, por favor."};
+  assert.equal(await processMessage(anuncio,configuracao,f.port),"enviada");
+  assert.deepEqual(f.sentTexts,ABERTURA_CT);
+  await processMessage(anuncio,configuracao,f.port);
+  assert.deepEqual(f.sentTexts,ABERTURA_CT);
+});
+
 test("experimental confirmada envia quatro balões com registro individual", async () => {
   const f = fixture(); const registrados: string[] = [];
   f.port.aulaExperimental = async () => "Sua experimental de Muay Thai está agendada para quinta-feira, às 8h!\n\nVenha com roupa leve e traga uma garrafinha de água. Estamos esperando por você!\n\n👇 Tô deixando aqui a localização, caso você precise:\nhttps://share.google/qpVSBDuPHiAysYIvy\n\nAté lá!";

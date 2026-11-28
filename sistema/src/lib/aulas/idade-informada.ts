@@ -4,9 +4,22 @@ export function idadesNegadas(texto: string) {
   return [...numerosDaFala(texto).matchAll(/\bnao\s+(?:tenho|tem|possuo|possui|e|sao)\s+(\d{1,3})(?![.,/:]\d)(?=\s*(?:anos?\b|aninhos\b|[,;.!?]|$))/g)].map(m=>Number(m[1]));
 }
 
+const listaDeIdades = /(?:^|\n|\b(?:de|tem|com|idades(?: sao| de)?)\s+)(\d{1,2}(?:(?:\s*[,e]\s*|\s+)\d{1,2})+)\s*(?:anos?|aninhos)\b/u;
+
+/** Idades de participantes diferentes, sem confundir faixa, data ou horário com idade. */
+export function idadesDeCriancasInformadas(texto: string): number[] {
+  const t = numerosDaFala(texto);
+  if (/\b(?:ou|nao|idade minima|por exemplo|tivesse[m]?)\b|\d+\s*(?:a|ate|-)\s*\d+\s*(?:anos?|aninhos)\b/.test(t)) return [];
+  const lista = t.match(listaDeIdades);
+  const individuais = [...t.matchAll(/\b(?:filh[oa]|net[oa]|crianca|bebe)\s+(?:(?:que\s+)?tem|de|com)\s+(\d{1,2})(?=\s*(?:anos?\b|aninhos\b|[,;.!?]|e\b|$))/g)];
+  const idades = lista ? [...lista[1].matchAll(/\d+/g)].map(v => Number(v[0])) : individuais.map(v => Number(v[1]));
+  return idades.length >= 2 && idades.every(idade => idade < 18) ? idades : [];
+}
+
 /** Número isolado só é idade quando a etapa anterior aguardava esse dado. */
 export function idadeParticipanteInformada(texto: string, aguardandoIdade=false): [string,string]|null {
   const t=numerosDaFala(texto),negadas=idadesNegadas(texto);
+  if (listaDeIdades.test(t)) return null;
   const dependente=/\b(?:filh[oa]|net[oa]|crianca|bebe)\s+(?:(?:que\s+)?tem\s+|de\s+|com\s+)\d{1,3}\b/.test(t);
   const paraDependente=dependente && /^(?:e\s+)?se for\s+(?:para|pra|pro|pros|pras)\b/.test(t);
   if(/^(?:qual|quais|quanto|quantos|a partir|posso)|\b(?:ou|idade minima|por exemplo|se (?:eu|ele|ela))\b|\d+\s*(?:a|ate|-)\s*\d+\s*(?:anos?|aninhos)\b/.test(t) || /^(?:e\s+)?se\b/.test(t) && !paraDependente)return null;
@@ -28,7 +41,7 @@ export function idadePropriaInformada(texto:string) {
 
 /** Só acrescenta contexto interno; a mensagem original continua no histórico. */
 export function contextualizarRespostaIdade(texto:string,historico:{role:string;content:string}[]) {
-  if(idadeParticipanteInformada(texto))return texto;
+  if(idadesDeCriancasInformadas(texto).length || idadeParticipanteInformada(texto))return texto;
   const pergunta=historico.findLast(t=>t.role==='assistant')?.content ?? '';
   if(!/(?:qual|que)\s+(?:(?:é|e|a|sua)\s+)*idade|quantos\s+anos|nome.{0,35}\be\s+(?:a\s+)?idade/iu.test(pergunta))return texto;
   const idade=idadeParticipanteInformada(texto,true);
