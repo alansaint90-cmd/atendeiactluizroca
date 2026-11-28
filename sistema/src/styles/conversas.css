@@ -45,10 +45,21 @@
 .conversas-aviso { margin:0 auto 20px; width:fit-content; border:1px solid #e4dfd5; background:#fffaf0; border-radius:8px; color:#645c4c; padding:6px 12px; text-align:center; font-size:11px; }
 .conversas-linha { display:flex; flex-direction:column; align-items:flex-start; gap:10px; margin-bottom:9px; }
 .conversas-dia { align-self:center; margin:8px 0; background:#ffffffcf; border:1px solid #e4dfd5; border-radius:7px; padding:5px 10px; font-size:10px; color:#645c4c; }
-.conversas-balao { max-width:85%; min-width:90px; padding:10px 12px 7px; border-radius:2px 12px 12px; background:#fff; box-shadow:0 1px 2px #0000000d; color:#202c33; }
+.conversas-balao { display:flex; align-items:start; gap:4px; max-width:85%; min-width:90px; padding:10px 12px 7px; border-radius:2px 12px 12px; background:#fff; box-shadow:0 1px 2px #0000000d; color:#202c33; }
 .conversas-balao.enviada { align-self:flex-end; background:#ddf4d4; border-radius:12px 2px 12px 12px; }
 .conversas-balao p { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; line-height:1.65; }
 .conversas-balao time { display:block; color:#59676a; text-align:right; font-size:10px; margin-top:4px; }
+.conversas-balao-corpo { flex:1; min-width:0; }
+.conversas-balao > .fila-trigger {
+  display:grid; place-items:center; flex:none; width:44px; height:44px; padding:0;
+  border:0; border-radius:8px; background:transparent; color:inherit; font-size:20px; line-height:1;
+}
+.conversas-balao > .fila-trigger:hover,
+.conversas-balao > .fila-trigger[aria-expanded=true] { background:color-mix(in srgb, currentColor 12%, transparent); }
+.fila-portal > .conversas-excluir { color:var(--red); }
+.conversas-retorno { margin:0; padding:8px 16px; background:var(--surface); font-size:13px; }
+.conversas-retorno[role=status] { color:var(--green); }
+.conversas-retorno[role=alert] { color:var(--red); }
 .conversas-resposta { flex-shrink:0; padding:10px 18px 16px; border-top:1px solid var(--line); background:var(--surface); max-height:45%; overflow:auto; }
 .conversas-resposta .farmacia-toolbar { margin:0 0 10px; gap:8px; align-items:center; }
 .conversas-resposta .farmacia-toolbar button { min-height:32px; font-size:11px; padding:5px 9px; background:var(--surface); color:var(--text); }

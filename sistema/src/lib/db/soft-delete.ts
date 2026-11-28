@@ -1,4 +1,4 @@
-import { and, eq, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 interface TabelaAuditada {
@@ -15,8 +15,8 @@ export const vivos = (t: { is_deleted: AnyPgColumn }): SQL => eq(t.is_deleted, f
  * que a tela abriu, e ainda nao excluido. Zero linhas afetadas = outro usuario
  * mexeu antes.
  */
-export const travaDeColisao = (t: TabelaAuditada, id: string, updatedAtOriginal: Date): SQL =>
-  and(eq(t.id, id), eq(t.updated_at, updatedAtOriginal), vivos(t)) as SQL;
+export const travaDeColisao = (t: TabelaAuditada, id: string, updatedAtOriginal: Date | string): SQL =>
+  and(eq(t.id, id), eq(t.updated_at, typeof updatedAtOriginal === "string" ? sql`${updatedAtOriginal}::timestamptz` : updatedAtOriginal), vivos(t)) as SQL;
 
 /** SET do soft delete. Delete fisico e proibido. */
 export const marcaDeExclusao = (userId: string) => {

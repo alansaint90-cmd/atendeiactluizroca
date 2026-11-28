@@ -5,7 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { applyMigrations } from "../src/lib/db/migrate";
 import { systemUserId } from "../src/lib/db/bootstrap";
-import { assumirConversa, enviarManual, atendimentoHumanoAtivo } from "../src/lib/atendimento/atendimento";
+import { assumirConversa, enviarManual, atendimentoHumanoAtivo, excluirMensagemDoHistorico } from "../src/lib/atendimento/atendimento";
 import { receberOperacao } from "../src/lib/operacao/receber";
 import { consultarOperacao } from "../src/lib/operacao/consultas";
 
@@ -49,5 +49,23 @@ test("envio humano exige titular autorizado, pausa IA e não repete entregas inc
     assert.equal((await consultarOperacao(banco)).conversas[0].fotoUrl,"https://example.invalid/foto.jpg");
     await receberOperacao(banco,{event:"contacts.update",instance:"principal",data:{remoteJid:"5571999990001@s.whatsapp.net",profilePicUrl:"javascript:alert(1)"}});
     assert.equal((await consultarOperacao(banco)).conversas[0].fotoUrl,"https://example.invalid/foto.jpg");
+
+    const mensagem=historico.conversas[0].mensagens[0];
+    const alvo={id:mensagem.id,conversaId:conversa,atualizadoEm:mensagem.atualizadoEm};
+    await assert.rejects(excluirMensagemDoHistorico(banco,ator,alvo),/permissão/);
+    const atorAtivo={...ator,userId:outro};
+    await assert.rejects(excluirMensagemDoHistorico(banco,atorAtivo,{...alvo,conversaId:randomUUID()}),/alterada/);
+    await assert.rejects(excluirMensagemDoHistorico(banco,atorAtivo,{...alvo,atualizadoEm:"2026-01-01T00:00:00.000Z"}),/alterada/);
+    await excluirMensagemDoHistorico(banco,atorAtivo,alvo);
+    await assert.rejects(excluirMensagemDoHistorico(banco,atorAtivo,alvo),/excluída/);
+    await receberOperacao(banco,{event:"messages.upsert",instance:"principal",data:{
+      key:{id:"envio-de-teste",fromMe:true,remoteJid:"5571999990001@s.whatsapp.net"},
+      message:{conversation:pedido.texto},messageTimestamp:Math.floor(Date.now()/1000),
+    }});
+    assert.deepEqual((await consultarOperacao(banco)).conversas[0].mensagens,[]);
+    const registro=await cliente.query<{is_deleted:boolean;content:string}>("SELECT is_deleted,content FROM atendeia_messages WHERE conversation_id=$1",[conversa]);
+    assert.deepEqual(registro.rows,[{is_deleted:true,content:pedido.texto}]);
+    const exclusoes=await cliente.query<{modified_by:string}>("SELECT modified_by FROM atendeia_audit_logs WHERE action='mensagem_excluida' AND entity_id=$1",[mensagem.id]);
+    assert.deepEqual(exclusoes.rows,[{modified_by:outro}]);
   } finally {await cliente.close();}
 });

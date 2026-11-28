@@ -32,9 +32,9 @@ export async function receberOperacao(banco: BancoSql, evento: EvolutionEvent) {
       if (contato.length) await auditar(tx, "contato", contato[0].id, ["name", "phone", "source"]);
       else contato = linhas(await tx.execute(sql`SELECT id FROM atendeia_contacts WHERE phone=${mensagem.telefone} AND is_deleted=false`));
       if (!canal[0] || !contato[0]) throw new Error("Registro operacional indisponível.");
-      // Também reconhece mensagens anteriores à instalação do recibo persistente.
+      // Também reconhece mensagens antigas já excluídas do painel para não recriá-las.
       const existente = linhas(await tx.execute(sql`SELECT m.id FROM atendeia_messages m JOIN atendeia_conversations c ON c.id=m.conversation_id
-        WHERE m.is_deleted=false AND c.is_deleted=false AND c.channel_id=${canal[0].id} AND m.provider_message_id=${mensagem.provedorId} LIMIT 1`));
+        WHERE c.is_deleted=false AND c.channel_id=${canal[0].id} AND m.provider_message_id=${mensagem.provedorId} LIMIT 1`));
       if (existente.length) continue;
       let conversa = linhas<{ id: string; version: number }>(await tx.execute(sql`INSERT INTO atendeia_conversations(channel_id,contact_id,remote_jid,modified_by)
         VALUES (${canal[0].id},${contato[0].id},${mensagem.jid},${systemUserId}) ON CONFLICT DO NOTHING RETURNING id,version`));

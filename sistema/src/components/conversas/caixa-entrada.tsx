@@ -2,13 +2,18 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { AvatarContato } from "./avatar";
 import { AudioMensagem } from "./audio-mensagem";
+import { MenuFila } from "../agendamentos/menu-fila";
+import { ModalConfirmacaoBlock } from "../modal-confirmacao-block";
+import type { Resultado } from "@/lib/acao";
+import type { AlvoMensagemConversa } from "@/lib/atendimento/atendimento";
 import type { ModoAtendimento } from "@/lib/atendimento/status";
 
-export interface MensagemConversa { id: string; conteudo: string | null; direcao: string; instante: string; tipo?:string }
+export interface MensagemConversa { id: string; conteudo: string | null; direcao: string; instante: string; atualizadoEm?: string; tipo?:string }
 export interface ConversaLista { id: string; nome: string; telefone: string | null; canal: string; status: string; modoAtendimento?:ModoAtendimento; fotoUrl?: string | null; mensagens: MensagemConversa[] }
 interface CaixaEntradaProps {
   conversas: ConversaLista[]; selecionada: string; aoSelecionar: (id: string) => void;
   resposta?: ReactNode; atualizar: () => void; atualizando?: boolean;
+  excluirMensagem?: (alvo: AlvoMensagemConversa) => Promise<Resultado<void>>;
 }
 const normalizar = (texto: string) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
 const hora = (instante: string) => new Date(instante).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
@@ -18,9 +23,12 @@ const modos:Record<ModoAtendimento,string>={ia:'Atendimento com IA',humano:'Aten
 const audio=(m:MensagemConversa)=>m.tipo==='audio'||/^\[(?:audio|áudio)\]$/iu.test(m.conteudo??'');
 
 /** Apresentação compartilhável entre instalações; autenticação e envio ficam no adaptador. */
-export function CaixaEntrada({ conversas, selecionada, aoSelecionar, resposta, atualizar, atualizando = false }: CaixaEntradaProps) {
+export function CaixaEntrada({ conversas, selecionada, aoSelecionar, resposta, atualizar, atualizando = false, excluirMensagem }: CaixaEntradaProps) {
   const [busca, definirBusca] = useState("");
   const [aberta, definirAberta] = useState(false);
+  const [alvoExclusao, definirAlvoExclusao] = useState<AlvoMensagemConversa | null>(null);
+  const [excluindo, definirExcluindo] = useState(false);
+  const [retorno, definirRetorno] = useState<{ erro: boolean; texto: string } | null>(null);
   const buscaId = useId();
   const campoBusca = useRef<HTMLInputElement>(null), titulo = useRef<HTMLHeadingElement>(null);
   const historico = useRef<HTMLDivElement>(null), acompanhar = useRef(true), anterior = useRef(""), estavaAberta = useRef(false);
@@ -35,6 +43,27 @@ export function CaixaEntrada({ conversas, selecionada, aoSelecionar, resposta, a
     estavaAberta.current = aberta;
   }, [conversa?.id, ultimaId, aberta]);
   useEffect(() => { if (aberta) titulo.current?.focus(); }, [aberta, conversa?.id]);
+
+  function fecharExclusao() {
+    definirAlvoExclusao(null);
+    requestAnimationFrame(() => historico.current?.focus({ preventScroll: true }));
+  }
+
+  async function confirmarExclusao() {
+    if (!excluirMensagem || !alvoExclusao || excluindo) return;
+    definirExcluindo(true);
+    try {
+      const resultado = await excluirMensagem(alvoExclusao);
+      definirRetorno(resultado.ok
+        ? { erro: false, texto: "Mensagem excluída do histórico." }
+        : { erro: true, texto: resultado.erro });
+    } catch {
+      definirRetorno({ erro: true, texto: "Não foi possível confirmar a exclusão. Atualize a conversa para conferir." });
+    } finally {
+      definirExcluindo(false);
+      fecharExclusao();
+    }
+  }
   return <section className={`conversas-caixa${aberta ? " conversa-aberta" : ""}`} aria-label="Caixa de entrada do WhatsApp">
     <aside className="conversas-lateral" aria-label="Lista de conversas">
       <header className="conversas-barra"><div><h2>Conversas</h2><span>{conversas.length} conversas recentes</span></div>
@@ -44,7 +73,7 @@ export function CaixaEntrada({ conversas, selecionada, aoSelecionar, resposta, a
       <ul className="conversas-lista">{filtradas.map(c => {
         const ultima = c.mensagens.at(-1);
         return <li key={c.id}><button type="button" className="conversas-contato" aria-label={`Abrir conversa com ${c.nome} · ${c.canal}`} aria-pressed={conversa?.id === c.id}
-          onClick={() => { aoSelecionar(c.id); definirAberta(true); }}>
+          onClick={() => { aoSelecionar(c.id); definirAberta(true); definirRetorno(null); }}>
           <AvatarContato nome={c.nome} fotoUrl={c.fotoUrl} /><span className="conversas-resumo"><span className="conversas-identificacao"><strong>{c.nome}</strong>{ultima && <time dateTime={ultima.instante}>{hora(ultima.instante)}</time>}</span>
             <span className="conversas-previa">{ultima ? `${ultima.direcao === "outbound" ? "Você: " : ""}${audio(ultima)?'Áudio':ultima.conteudo || "Mensagem sem texto"}` : "Nenhuma mensagem no histórico"}</span>
             <span className="conversas-canal">{c.canal} · {status[c.status] ?? c.status}</span></span>
@@ -57,16 +86,29 @@ export function CaixaEntrada({ conversas, selecionada, aoSelecionar, resposta, a
         <button type="button" className="conversas-voltar" onClick={() => { definirAberta(false); campoBusca.current?.focus(); }} aria-label="Voltar para a lista de conversas">←</button>
         <AvatarContato nome={conversa.nome} fotoUrl={conversa.fotoUrl} /><div className="conversas-dados-contato"><div className="conversas-titulo-contato"><h2 ref={titulo} tabIndex={-1}>{conversa.nome}</h2><span className="conversas-modo" data-modo={modo} aria-live="polite" aria-atomic="true">{modos[modo]}</span></div><span>{conversa.telefone ?? "Sem telefone"} · {conversa.canal} · {status[conversa.status] ?? conversa.status}</span></div>
       </header>
+      {retorno && <p className="conversas-retorno" role={retorno.erro ? "alert" : "status"}>{retorno.texto}</p>}
       <div className="conversas-historico" ref={historico} role="region" aria-label={`Histórico de ${conversa.nome}`} tabIndex={0}
         onScroll={e => { const el = e.currentTarget; acompanhar.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }}>
         <p className="conversas-aviso">Últimas 50 mensagens deste atendimento</p>
         {conversa.mensagens.map((m, i) => <div key={m.id} className="conversas-linha">
           {(i === 0 || dia(m.instante) !== dia(conversa.mensagens[i - 1].instante)) && <span className="conversas-dia">{dia(m.instante)}</span>}
           <article className={`conversas-balao ${m.direcao === "inbound" ? "recebida" : "enviada"}`} aria-label={m.direcao === "inbound" ? "Mensagem recebida" : "Mensagem enviada"}>
-            {audio(m)?<AudioMensagem id={m.id} recebida={m.direcao==='inbound'}/>:<p>{m.conteudo || "Mensagem sem texto"}</p>}<time dateTime={m.instante}>{hora(m.instante)}</time>
+            <div className="conversas-balao-corpo">
+              {audio(m)?<AudioMensagem id={m.id} recebida={m.direcao==='inbound'}/>:<p>{m.conteudo || "Mensagem sem texto"}</p>}
+              <time dateTime={m.instante}>{hora(m.instante)}</time>
+            </div>
+            {excluirMensagem && m.atualizadoEm && <MenuFila rotulo={`Opções da mensagem ${m.direcao === "inbound" ? "recebida" : "enviada"} às ${hora(m.instante)}`}>
+              <button type="button" role="menuitem" className="conversas-excluir" onClick={() => {
+                definirRetorno(null);
+                definirAlvoExclusao({ id: m.id, conversaId: conversa.id, atualizadoEm: m.atualizadoEm! });
+              }}>Excluir mensagem</button>
+            </MenuFila>}
           </article></div>)}
         {!conversa.mensagens.length && <p className="conversas-vazio">Nenhuma mensagem neste atendimento.</p>}
       </div><footer className="conversas-resposta">{resposta}</footer></> : <div className="conversas-sem-selecao"><h2>Seu atendimento começa aqui</h2><p>As conversas recebidas pelo WhatsApp aparecerão ao lado.</p></div>}
     </div>
+    <ModalConfirmacaoBlock aberto={Boolean(alvoExclusao)} titulo="Excluir mensagem"
+      mensagem="A mensagem será removida do histórico do painel. A cópia no WhatsApp continuará disponível."
+      carregando={excluindo} textoConfirmar="Excluir mensagem" onCancelar={fecharExclusao} onConfirmar={() => void confirmarExclusao()} />
   </section>;
 }

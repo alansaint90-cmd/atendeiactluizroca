@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { carregarOperacao } from "@/lib/actions/operacao";
+import { excluirMensagemConversa } from "@/lib/actions/atendimento";
+import type { AlvoMensagemConversa } from "@/lib/atendimento/atendimento";
 import type { ResumoOperacional } from "@/lib/operacao/consultas";
 import { PainelOperacionalPage } from "./painel";
 import { AtendimentoManual } from "../conversas/atendimento";
@@ -36,6 +38,19 @@ function ListaOperacionalPage({ rota }: { rota: string }) {
     const atualizacao = window.setInterval(() => void carregar(), 10000);
     return () => { window.clearTimeout(timer); window.clearInterval(atualizacao); invalidarConsulta(); };
   }, [carregar, rotaOperacional, invalidarConsulta]);
+
+  async function excluirMensagem(alvo: AlvoMensagemConversa) {
+    const resultado = await excluirMensagemConversa(alvo);
+    if (resultado.ok) {
+      definirDados(atuais => atuais && { ...atuais, conversas: atuais.conversas.map(conversa =>
+        conversa.id === alvo.conversaId
+          ? { ...conversa, mensagens: conversa.mensagens.filter(mensagem => mensagem.id !== alvo.id) }
+          : conversa
+      ) });
+      void carregar();
+    }
+    return resultado;
+  }
   const conversa = dados?.conversas.find(item => item.id === selecionada) ?? dados?.conversas[0];
   return <div className={`page-stack${rota === "inbox" ? " pagina-conversas" : ""}`}>
     {rota === "contacts" && <section className="page-head"><div><h1>Contatos e leads</h1></div></section>}
@@ -47,7 +62,7 @@ function ListaOperacionalPage({ rota }: { rota: string }) {
         {dados.contatos.length ? <div className="table"><table><thead><tr>{["Nome", "Telefone", "Email", "Origem", "Status"].map(titulo => <th key={titulo}>{titulo}</th>)}</tr></thead>
           <tbody>{dados.contatos.map(contato => <tr key={contato.id}><td>{contato.nome}</td><td>{contato.telefone || "—"}</td><td>{contato.email || "—"}</td><td>{contato.origem || "—"}</td><td>{contato.status}</td></tr>)}</tbody></table></div>
           : <p>Nenhum contato cadastrado. Aguardando mensagens reais.</p>}</article>}
-      {rota === "inbox" && <CaixaEntrada conversas={dados.conversas} selecionada={conversa?.id ?? ""} aoSelecionar={selecionar} atualizar={() => void carregar()} atualizando={ocupado}
+      {rota === "inbox" && <CaixaEntrada conversas={dados.conversas} selecionada={conversa?.id ?? ""} aoSelecionar={selecionar} atualizar={() => void carregar()} atualizando={ocupado} excluirMensagem={excluirMensagem}
         resposta={conversa && <AtendimentoManual key={conversa.id} id={conversa.id} atualizar={() => void carregar()} />} />}
     </>}
   </div>;

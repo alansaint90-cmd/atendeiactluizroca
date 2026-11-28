@@ -4,7 +4,7 @@ import { LIMITE_CONTATOS } from "./limites";
 import type { DadosStatusAtendimento, ModoAtendimento } from "../atendimento/status";
 
 export interface ContatoOperacional { id: string; nome: string; telefone: string | null; email: string | null; origem: string | null; status: string }
-export interface MensagemOperacional { id: string; conteudo: string | null; direcao: string; instante: string; tipo?:string }
+export interface MensagemOperacional { id: string; conteudo: string | null; direcao: string; instante: string; atualizadoEm: string; tipo?:string }
 export interface ConversaOperacional { id: string; nome: string; telefone: string | null; canal: string; status: string; modoAtendimento?:ModoAtendimento; fotoUrl?: string | null; mensagens: MensagemOperacional[] }
 export interface ResumoOperacional {
   abertas: number; pendentes: number; qualificados: number; taxaResposta: number; totalContatos: number;
@@ -39,7 +39,8 @@ export async function consultarOperacao(banco: BancoSql,lerStatus?:(c:DadosStatu
     const historicos: ConversaOperacional[] = [];
     for (const conversa of conversas) {
       const mensagens = linhas<MensagemOperacional>(await tx.execute(sql`SELECT id,content conteudo,direction direcao,message_type tipo,
-        to_char(sent_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') instante FROM atendeia_messages
+        to_char(sent_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') instante,
+        to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') "atualizadoEm" FROM atendeia_messages
         WHERE conversation_id=${conversa.id} AND is_deleted=false ORDER BY sent_at DESC,created_at DESC,id LIMIT 50`)).reverse();
       const modoAtendimento=lerStatus ? await lerStatus(conversa) : conversa.status==='closed'?'encerrado':conversa.humano?'humano':'indisponivel';
       historicos.push({ id: conversa.id, nome: conversa.nome, telefone: conversa.telefone, canal: conversa.canal, status: conversa.status, modoAtendimento,fotoUrl: conversa.fotoUrl, mensagens });

@@ -1,14 +1,15 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { OperacaoPage } from "@/components/operacao/page";
 import { carregarOperacao } from "@/lib/actions/operacao";
 import { carregarPainel } from "@/lib/actions/painel";
 import { carregarAgendaAulas } from "@/lib/actions/aulas";
+import { excluirMensagemConversa } from "@/lib/actions/atendimento";
 vi.mock("@/lib/actions/aulas", () => ({ carregarAgendaAulas: vi.fn() }));
 vi.mock("@/lib/actions/operacao", () => ({ carregarOperacao: vi.fn() }));
 vi.mock("@/lib/actions/painel", () => ({ carregarPainel: vi.fn() }));
-vi.mock("@/lib/actions/atendimento", () => ({ assumirAtendimento: vi.fn(), enviarMensagemManual: vi.fn(), validarCanalAtendimento: vi.fn() }));
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+vi.mock("@/lib/actions/atendimento", () => ({ assumirAtendimento: vi.fn(), enviarMensagemManual: vi.fn(), validarCanalAtendimento: vi.fn(), excluirMensagemConversa: vi.fn() }));
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.useRealTimers(); });
 const painelVazio = { abertas: 0, pendentes: 0, atendimentoIa: 0, atendimentoHumano: 0,
   novas: 0, atendidasIa: 0, atendidasHumano: 0, totalAtendidas: 0, canais: [], contatos: [], evolucao: [], atualizadoEm: "2026-09-17T10:00:00.000Z" };
 
@@ -19,6 +20,39 @@ test("caixa de entrada usa o novo layout sem o bloco de avisos ou data de atuali
   expect(screen.queryByText(/Dados reais do WhatsApp/)).not.toBeInTheDocument();
   expect(screen.queryByText(/Atualizado em/)).not.toBeInTheDocument();
   expect(screen.getByRole("button",{name:"Atualizar conversas"})).toBeInTheDocument();
+});
+
+test("exclui só a mensagem escolhida depois da confirmação e atualiza o histórico", async () => {
+  const instante = "2026-11-12T14:00:00Z";
+  const atualizadoEm = "2026-11-12T14:00:00.123456Z";
+  const primeira = { id: "mensagem-1", conteudo: "Mensagem que fica", direcao: "inbound", instante, atualizadoEm };
+  const segunda = { ...primeira, id: "mensagem-2", conteudo: "Mensagem para excluir", direcao: "outbound" };
+  const conversa = { id: "conversa-1", nome: "Aluno de teste", telefone: null, canal: "CT", status: "open", mensagens: [primeira, segunda] };
+  const resumo = { abertas: 1, pendentes: 0, qualificados: 0, taxaResposta: 0, totalContatos: 1, contatos: [], volume: [], atualizadoEm };
+  vi.mocked(carregarOperacao)
+    .mockResolvedValueOnce({ ok: true, dados: { ...resumo, conversas: [conversa] } })
+    .mockResolvedValue({ ok: true, dados: { ...resumo, conversas: [{ ...conversa, mensagens: [primeira] }] } });
+  vi.mocked(excluirMensagemConversa).mockResolvedValue({ ok: true, dados: undefined });
+  render(<OperacaoPage rota="inbox" />);
+
+  const artigo = await screen.findByRole("article", { name: "Mensagem enviada" });
+  vi.useFakeTimers();
+  fireEvent.click(within(artigo).getByRole("button", { name: /Opções da mensagem enviada/ }));
+  const item = screen.getByRole("menuitem", { name: "Excluir mensagem" });
+  expect(item).toHaveFocus();
+  fireEvent.click(item);
+  const dialogo = screen.getByRole("alertdialog", { name: "Excluir mensagem" });
+  const excluir = within(dialogo).getByRole("button", { name: "Excluir mensagem" });
+  expect(dialogo).toHaveTextContent("A cópia no WhatsApp continuará disponível.");
+  expect(excluir).toBeDisabled();
+  expect(excluirMensagemConversa).not.toHaveBeenCalled();
+  for (let segundo = 0; segundo < 3; segundo++) act(() => vi.advanceTimersByTime(1000));
+  await act(async () => { fireEvent.click(excluir); });
+
+  expect(excluirMensagemConversa).toHaveBeenCalledExactlyOnceWith({ id: segunda.id, conversaId: conversa.id, atualizadoEm });
+  expect(screen.queryByText(segunda.conteudo)).not.toBeInTheDocument();
+  expect(screen.getAllByText(primeira.conteudo)).toHaveLength(2);
+  expect(screen.getByRole("status")).toHaveTextContent("Mensagem excluída do histórico.");
 });
 
 test("gerente vê métricas reais, percentual e abre a agenda", async () => {
