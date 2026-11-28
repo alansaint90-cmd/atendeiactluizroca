@@ -5,6 +5,7 @@ export const GATILHOS_ANUNCIO_CT = [
   "Olá, gostaria de mais informações sobre a aula.",
   "Gostaria de mais informações.",
   "Olá! Tenho interesse e queria mais informações, por favor.",
+  "Olá! Tenho interesse e gostaria de mais informações, por favor.",
 ];
 
 const normalizarAnuncio = (texto: string) => texto.normalize("NFD").replace(/\p{M}/gu, "")

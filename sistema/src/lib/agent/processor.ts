@@ -99,12 +99,15 @@ export async function processMessage(message: IncomingMessage, config: AgentConf
       // Preservar o histórico armazenado, mas não ensinar novamente uma persona ou roteiro antigo.
       const contextoAtual = persona ? historico.filter(turno => turno.role === "user" || turno.revisao === revisao) : historico;
       const textoOriginal = transcript ?? message.text;
-      const saudacao = /^(?:oi+|ol[aá]+|bom dia|boa tarde|boa noite)[\s!.😊👋]*$/iu.test(textoOriginal.trim());
+      const saudacaoSimples = /^(?:oi+|ol[aá]+|bom dia|boa tarde|boa noite)[\s!.😊👋]*$/iu;
+      const saudacao = saudacaoSimples.test(textoOriginal.trim());
       const recepcaoCt = config.agendaAulas && instanciaDoCt(config.EVOLUTION_INSTANCE_NAME);
       const reservaEmAberto = /RESERVAS CONFIRMADAS NO BANCO/.test(memoria);
       const fragmentos = textoOriginal.split("\n");
       const anuncioCt = recepcaoCt && fragmentos.some(mensagemAnuncioCt);
-      const textoAtendimento = anuncioCt ? fragmentos.filter(parte => !mensagemAnuncioCt(parte)).join("\n").trim() : textoOriginal;
+      const textoAtendimento = anuncioCt
+        ? fragmentos.filter(parte => !mensagemAnuncioCt(parte) && !saudacaoSimples.test(parte.trim())).join("\n").trim()
+        : textoOriginal;
       const boasVindas = recepcaoCt && (!message.midia || Boolean(transcript))
         && (anuncioCt || !reservaEmAberto && historico.every(t => t.role === "user"));
       const somenteAbertura = boasVindas && (saudacao || !textoAtendimento);

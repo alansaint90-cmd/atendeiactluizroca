@@ -4,7 +4,7 @@ export function idadesNegadas(texto: string) {
   return [...numerosDaFala(texto).matchAll(/\bnao\s+(?:tenho|tem|possuo|possui|e|sao)\s+(\d{1,3})(?![.,/:]\d)(?=\s*(?:anos?\b|aninhos\b|[,;.!?]|$))/g)].map(m=>Number(m[1]));
 }
 
-const listaDeIdades = /(?:^|\n|\b(?:de|tem|com|idades(?: sao| de)?)\s+)(\d{1,2}(?:(?:\s*[,e]\s*|\s+)\d{1,2})+)\s*(?:anos?|aninhos)\b/u;
+const listaDeIdades = /(?:^|\n|\b(?:de|tem|com|idades(?: sao| de)?)\s+)(\d{1,2}(?:(?:\s+(?:anos?|aninhos))?(?:\s*[,e]\s*|\s+)\d{1,2})+)\s*(?:anos?|aninhos)\b/u;
 
 /** Idades de participantes diferentes, sem confundir faixa, data ou horário com idade. */
 export function idadesDeCriancasInformadas(texto: string): number[] {

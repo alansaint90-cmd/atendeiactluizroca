@@ -182,7 +182,7 @@ Novo atendimento do CT recebe a recepção em dois balões. O primeiro apresenta
 
 Nos chips `ctluizroca` e `luizroca`, envie os dois balões também quando a primeira mensagem já trouxer uma dúvida, ou quando chegar a frase de anúncio “Olá! Tenho interesse e queria mais informações, por favor.”. Se houver outros detalhes no mesmo lote, responda com eles depois da abertura. O anúncio não apaga o contexto de uma conversa em andamento.
 
-Se o responsável informar idades distintas, como “6 e 10 anos”, consulte uma opção real por criança e identifique para qual idade é cada horário. Envie “Qual o melhor horário pra vocês?” em outro balão. A escolha de horário mantém a idade ligada à opção, e a reserva exige os dados do participante e do responsável.
+Se o responsável informar idades distintas, como “6 e 10 anos” ou duas mensagens agrupadas (“6 anos” e “10 anos”), consulte uma opção real por criança. Identifique cada horário com “Para a criança de [idade] anos, temos…”. Envie “Qual o melhor horário pra vocês?” em outro balão. A escolha de horário mantém a idade ligada à opção, e a reserva exige os dados do participante e do responsável.
 
 ## Agenda integrada e continuidade — 15/11/2026
 

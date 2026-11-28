@@ -11,7 +11,7 @@ import {agendaAulasDoAgente} from '../src/lib/aulas/agente';
 import {consultarAulas} from '../src/lib/aulas/repository';
 import {elegivelParaExperimental} from '../src/lib/aulas/schema';
 import {ABERTURA_CT} from '../src/lib/ct/recepcao';
-import {processMessage,type DeliveryState} from '../src/lib/agent/processor';
+import {processMessage,type DeliveryState,type ProcessingPort} from '../src/lib/agent/processor';
 import type {AgentConfig} from '../src/lib/agent/config';
 
 test('idade com e sem anos, por extenso e número isolado somente na etapa de idade',()=>{
@@ -31,7 +31,7 @@ test('idade com e sem anos, por extenso e número isolado somente na etapa de id
 });
 
 test('idades de crianças diferentes são lidas separadamente, inclusive por extenso',()=>{
- for(const texto of ['6 e 10 anos','Sobre turmas Kids\n6 e 10 anos','Tenho filhos de seis e dez anos','Meu filho de 6 e minha filha de 10']) {
+ for(const texto of ['6 e 10 anos','6 anos e 10 anos','6 anos\n10 anos','Sobre turmas Kids\n6 e 10 anos','Tenho filhos de seis e dez anos','Meu filho de 6 e minha filha de 10']) {
   assert.deepEqual(idadesDeCriancasInformadas(texto),[6,10],texto);
   assert.equal(idadeParticipanteInformada(texto),null,texto);
  }
@@ -97,7 +97,8 @@ test('resposta curta de idade avança sem repetir pergunta nem perder Muay Thai;
   }),'enviada');
   assert.deepEqual(baloes.slice(0,2),ABERTURA_CT);
   assert.equal(baloes.length,4);
-  assert.match(baloes[2],/1\. Pra criança de 6 anos, temos Taekwondo.+\n2\. Pra criança de 10 anos, temos Taekwondo/);
+  const doisHorarios = /1\. Para a criança de 6 anos, temos Taekwondo.+\n2\. Para a criança de 10 anos, temos Taekwondo/;
+  assert.match(baloes[2],doisHorarios);
   assert.equal(baloes[3],'Qual o melhor horário pra vocês?');
   const {aulas}=await consultarAulas(banco);
   const lerOpcoes=()=>JSON.parse(cache.get('atendeia:{evolution}:cadastro-aula:criancas')!).opcoes;
@@ -106,6 +107,28 @@ test('resposta curta de idade avança sem repetir pergunta nem perder Muay Thai;
    assert.ok(elegivelParaExperimental(aulas.find(a=>a.id===opcao.aulaId)!,opcao.idadeParticipante));
    assert.ok(Date.parse(opcao.inicio)>Date.now());
   }
+  const consultaEmTurnos = agendaAulasDoAgente(banco,redis,'lease','criancas-turnos','5571000000003',async()=>true);
+  const historico: Awaited<ReturnType<ProcessingPort['history']>> = [];
+  async function processarTurno(texto:string) {
+   let data: DeliveryState | null = null;
+   const enviados: string[] = [];
+   const resultado = await processMessage({
+    identity:`turno-${historico.length}`,conversation:'criancas-turnos',number:'5571000000003',text:texto,timestamp:Date.now()/1000,
+   },config,{
+    read:async()=>data,write:async s=>{data=s;},complete:async(s,turnos)=>{data=s;historico.push(...turnos);},enabled:async()=>true,
+    history:async()=>historico,aulaExperimental:consultaEmTurnos,
+    generate:async()=>{throw Error('O fluxo deve se apoiar na agenda.');},
+    send:async(_c,_n,parte)=>{enviados.push(parte);return `teste-${enviados.length}`;},
+   });
+   assert.equal(resultado,'enviada');
+   return enviados;
+  }
+  assert.deepEqual(await processarTurno(anuncio),ABERTURA_CT);
+  assert.deepEqual(await processarTurno('Sobre turmas Kids'),['Qual é a idade de quem vai fazer a aula?']);
+  const [horarios,pergunta,...resto] = await processarTurno('6 e 10 anos');
+  assert.match(horarios,doisHorarios);
+  assert.equal(pergunta,'Qual o melhor horário pra vocês?');
+  assert.deepEqual(resto,[]);
   assert.match((await consultaKids('Outros horários'))!,/6 anos[\s\S]*10 anos/);
   assert.ok(lerOpcoes().every((o:{inicio:string;idadeParticipante:number})=>!opcoesKids.some((a:typeof o)=>a.idadeParticipante===o.idadeParticipante && a.inicio===o.inicio)));
   assert.match((await consultaKids('1'))!,/nome completo da criança de 6 anos/);

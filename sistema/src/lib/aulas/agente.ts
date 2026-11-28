@@ -135,10 +135,10 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
           const mostradas = manterAlternativas ? cadastro.opcoes.filter(opcao => opcao.idadeParticipante === idade) : [];
           const outrosHorarios = disponiveis.filter(opcao => !mostradas.some(anterior => anterior.aulaId === opcao.aulaId && anterior.inicio === opcao.inicio));
           const [opcao] = selecionarExperimentais(priorizarInfantil(outrosHorarios, idade, modalidade, []));
-          if (!opcao && disponiveis.length) return `Pra criança de ${idade} anos, já mostrei o horário disponível nesse período.`;
-          if (!opcao) return `Pra criança de ${idade} anos, não temos horário disponível nesse período.`;
+          if (!opcao && disponiveis.length) return `Para a criança de ${idade} anos, já mostrei o horário disponível nesse período.`;
+          if (!opcao) return `Para a criança de ${idade} anos, não temos horário disponível nesse período.`;
           opcoes.push({...opcao,idadeParticipante:idade});
-          return `${opcoes.length}. Pra criança de ${idade} anos, temos ${opcao.modalidade} em ${formatarOcorrenciaCt(opcao.inicio)}.`;
+          return `${opcoes.length}. Para a criança de ${idade} anos, temos ${opcao.modalidade} ${formatarOcorrenciaCt(opcao.inicio)}.`;
         });
         await salvar({participante:"crianca",idadesParaConsulta:idades,opcoes,modalidadePreferida:modalidade,
           turnoSolicitado:turno,dataSolicitada:data,consulta:{modalidade,idade:null,mostradas:[]}});

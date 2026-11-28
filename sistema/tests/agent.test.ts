@@ -459,6 +459,11 @@ test("mensagem do anúncio no chip luizroca recebe a abertura padrão mesmo com 
   assert.deepEqual(f.sentTexts,ABERTURA_CT);
   await processMessage(anuncio,configuracao,f.port);
   assert.deepEqual(f.sentTexts,ABERTURA_CT);
+  const comSaudacao=fixture();
+  comSaudacao.port.history=f.port.history;
+  comSaudacao.port.aulaExperimental=f.port.aulaExperimental;
+  assert.equal(await processMessage({...message,text:"Oi!\nTenho interesse e gostaria de mais informações, por favor."},configuracao,comSaudacao.port),"enviada");
+  assert.deepEqual(comSaudacao.sentTexts,ABERTURA_CT);
 });
 
 test("experimental confirmada envia quatro balões com registro individual", async () => {
