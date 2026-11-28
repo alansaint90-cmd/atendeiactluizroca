@@ -162,9 +162,11 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
       }
       if (!acao && cadastro.aguardandoRetomada) {
         const matricula = cadastro.assuntoInformativo === "documentos";
+        const aceitouAgendamento = cadastro.assuntoInformativo === "agendamentoPrevio"
+          && /^(?:sim,?\s+(?:gostaria|quero)|(?:sim,?\s+)?(?:seria interessante |gostaria de |quero |vamos )?(?:agendar|marcar|reservar|fazer (?:meu|o) agendamento))[.!\s]*$/iu.test(texto.trim());
         cadastro = {...cadastro, aguardandoRetomada:false, assuntoInformativo:undefined};
         await salvar(cadastro);
-        if (/^(?:sim|quero(?: sim)?|pode(?: ser| sim)?|vamos|bora)[.!\s]*$/iu.test(texto.trim())) {
+        if (aceitouAgendamento || /^(?:sim|quero(?: sim)?|pode(?: ser| sim)?|vamos|bora)[.!\s]*$/iu.test(texto.trim())) {
           if (matricula) return "A equipe do CT pode te ajudar com a matrícula presencialmente. Você já escolheu a modalidade?";
           const escolhida = cadastro.opcaoEscolhida ? cadastro.opcoes[cadastro.opcaoEscolhida - 1] : undefined;
           if (escolhida && Date.parse(escolhida.inicio) > Date.now()) {

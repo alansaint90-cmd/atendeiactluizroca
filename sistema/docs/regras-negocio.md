@@ -50,6 +50,8 @@ Pedidos de todos os horários, horários da semana ou grade de uma modalidade mo
 
 Depois de mostrar horários, a Luísa convida para agendar uma experimental em outro balão. O aceite mantém a modalidade consultada e segue para os dados que ainda faltam. Se a pessoa já tem uma aula futura, está remarcando ou consultou atividades extras de sábado, a pergunta oferece ajuda adicional.
 
+Quando perguntarem se é preciso marcar antes, a Luísa recomenda agendar para reservar o horário e avisar o professor. Quem preferir pode comparecer no dia da aula e avisar que quer fazer uma experimental. Em outro balão, a Luísa pergunta “Você gostaria de fazer seu agendamento?”. O aceite retoma a escolha de horário ou a coleta dos dados que faltam. A orientação de chegar 10 minutos antes vale para perguntas sobre a hora de chegada.
+
 ## Perguntas por outros dias — 20/11/2026
 
 “Só segunda?”, “não tem outro dia?” e “tem outro dia à tarde?” pedem alternativas, sem escolher ou restringir ao dia citado. Liberar o filtro de data antes de consultar turno, preservar modalidade, idade e período, excluir os dias das opções anteriores e não repetir turmas já apresentadas. Consultar datas reais, sem reservar automaticamente. “Só posso segunda” permanece uma restrição, e “segunda é bom” permanece escolha de dia. Preservar reservas confirmadas e usar a confirmação única ao final da coleta.

@@ -1,7 +1,7 @@
 import { dataLocalCt } from "../aulas/calendario";
 import { perguntaFuncionamentoCt, continuacaoFuncionamentoCt, RESPOSTA_FUNCIONAMENTO_CT } from "./funcionamento";
 import {modalidadeMencionada} from "../aulas/objetivo";
-import {respostasCt,type AssuntoCt} from "./politicas";
+import {respostasCt,RESPOSTA_AGENDAMENTO_PREVIO_CT,type AssuntoCt} from "./politicas";
 import { perguntaMuayInfantil, respostaMuayInfantil } from "./muay-infantil";
 import { equipamentosDaModalidade } from "./equipamentos";
 
@@ -14,6 +14,12 @@ export function responderDuvidaCt(texto:string,anterior?:AssuntoCt,modalidadeCon
  const agenda=/\b(?:agendar|agende|marcar|reserve|reservar|remarcar|reagendar|horarios?|vagas?)\b/.test(t);
  if (perguntaFuncionamentoCt(texto) || anterior === "funcionamento" && continuacaoFuncionamentoCt(texto)) return {assunto:"funcionamento",resposta:RESPOSTA_FUNCIONAMENTO_CT};
  if (/\bestacionamento\b|\bonde estacionar\b|\bvaga (?:de|para) carro\b/.test(t)) return {assunto:"estacionamento",resposta:"Sim, o CT oferece estacionamento para os alunos."};
+ const falaAgendamento = /\b(?:agend(?:o|a|ar|amento)|marc(?:o|a|ar)|reserv(?:o|a|ar))\b/.test(t);
+ const perguntaSePodeComparecer = /\b(?:so|basta|simplesmente) (?:comparecer|chegar|aparecer|vir|ir)\b|\b(?:comparecer|chegar|aparecer|vir|ir)\b.*\bsem (?:agendar|marcar|reservar|agendamento|reserva)\b|\bposso (?:comparecer|chegar|ir|vir) direto\b/.test(t);
+ const perguntaSePrecisaAgendar = /\b(?:precisa|tem que|e (?:preciso|necessario|obrigatorio|melhor)|vale a pena) (?:eu |mesmo )?(?:agendar|marcar|reservar)\b|\bagendamento (?:e )?(?:obrigatorio|necessario)\b/.test(t)
+   || /\b(?:agendo|marco|reservo)\b.*\b(?:antes|antecedencia|previamente)\b/.test(t)
+   || t.includes("?") && /\b(?:preciso|tenho que|devo) (?:agendar|marcar|reservar)\b/.test(t);
+ if (perguntaSePodeComparecer || perguntaSePrecisaAgendar) return {assunto:"agendamentoPrevio",resposta:RESPOSTA_AGENDAMENTO_PREVIO_CT};
  if (/\b(?:professor|professora|instrutor|quem ensina|quem da (?:a |as )?aulas)\b/.test(t) || /quem.*responsavel.*(?:ct|centro)/.test(t)
    || anterior==="professores" && modalidade && /^(?:e\s+(?:(?:o|a|de|do|da)\s+)*|(?:de|do|da)\s+)(?:muay(?: thai)?|jiu(?:[ -]?jitsu)?|taekwondo|tae)[?!.\s]*$/.test(t)) {
    const alvo=modalidade ?? (/responsavel.*(?:ct|centro)/.test(t)?"Taekwondo":modalidadeContexto);
@@ -36,7 +42,7 @@ export function responderDuvidaCt(texto:string,anterior?:AssuntoCt,modalidadeCon
  if (/(?:mensalidade|plano|valor|pagar|preco|cobre|inclui).*(?:modalidade|lutas)|(?:duas|mais de uma|varias).*modalidades/.test(t)) return responder("modalidades");
  if (/todos os dias|quantas.*aulas|frequencia|vezes.*semana|posso.*(?:dias|vezes).*treinar/.test(t)) return responder("frequencia");
  if (/\b(?:pais|mae|pai|responsavel)\b.*(?:acompanhar|ficar|permanecer|buscar)|acompanhar.*(?:filh|crianca|aula infantil)/.test(t)) return responder("responsaveis");
- if (/antecedencia|quantos minutos.*chegar|(?:que horas|quanto tempo|quando).*chegar|chegar.*antes/.test(t)) return responder("chegada");
+ if ((!falaAgendamento && /\bantecedencia\b/.test(t)) || /quantos minutos.*chegar|(?:que horas|quanto tempo|quando).*chegar|chegar.*antes/.test(t)) return responder("chegada");
  if (/duracao|quanto tempo.*(?:aula|treino)|(?:aula|treino).*dura/.test(t)) return responder("duracao");
  if (/horario.*(?:humano|equipe|atendente)|(?:humano|equipe|atendente).*horario|atendimento humano.*funciona/.test(t)) return responder("horarioHumano");
  if (/pouca.*resistencia|condicionamento.*(?:baixo|ruim)|adaptad|adaptar|sedentari/.test(t) && !agenda) return responder("adaptacao");

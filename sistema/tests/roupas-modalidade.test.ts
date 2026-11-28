@@ -17,6 +17,21 @@ test('equipamentos respeitam a modalidade explícita ou atual sem listar outras'
  assert.doesNotMatch(responderDuvidaCt('O que levar?')!.resposta,/Muay|empréstimo/);
 });
 
+test('distingue agendar com antecedência de chegar mais cedo e de pedir uma reserva',()=>{
+ for (const pergunta of [
+  'Mas eu agendo com antecedência sempre ou é só comparecer?',
+  'Eu agendo antes?',
+  'Preciso agendar a aula experimental?',
+  'Posso ir sem agendar?',
+  'Posso chegar direto?',
+ ]) {
+  assert.equal(responderDuvidaCt(pergunta)?.assunto,'agendamentoPrevio',pergunta);
+ }
+ assert.equal(responderDuvidaCt('Com quanta antecedência preciso chegar?')?.assunto,'chegada');
+ assert.equal(responderDuvidaCt('Quero agendar com antecedência'),null);
+ assert.equal(responderDuvidaCt('Preciso agendar Muay Thai para sexta'),null);
+});
+
 test('indicações e dúvidas da experimental chegam em dois balões e retomam a etapa sem reservar no aceite',async()=>{
  const cliente=new PGlite(),banco=drizzle(cliente),cache=new Map<string,string>();
  const redis={get:async(k:string)=>cache.get(k)??null,eval:async(_s:string,_n:number,_l:string,k:string,_t:string,v:string)=>{cache.set(k,v);return 1;}} as unknown as Redis;
@@ -43,6 +58,13 @@ test('indicações e dúvidas da experimental chegam em dois balões e retomam a
    assert.equal(partes[1],'Vamos agendar sua aula experimental?');
   }
   assert.match((await recomendar('Sim'))!,/Qual dos horários/);
+  const agendamento=mensagensDaAula((await recomendar('Mas eu agendo com antecedência sempre ou é só comparecer?'))!);
+  assert.equal(agendamento.length,2);
+  assert.match(agendamento[0],/reservar seu horário.*avisar o professor.*vir sem agendar.*no dia da aula/s);
+  assert.doesNotMatch(agendamento[0],/10 minutos/);
+  assert.equal(agendamento[1],'Você gostaria de fazer seu agendamento?');
+  assert.match((await recomendar('Seria interessante agendar'))!,/Qual dos horários/);
+  assert.equal((await consultarAulas(banco)).reservas.length,0);
   for (const [pergunta, resposta, convite] of [
    ['Qual o valor da mensalidade?', /mensalidade/, 'Vamos agendar sua aula experimental?'],
    ['Tem estacionamento?', /estacionamento para os alunos/, 'Quer visitar o CT e experimentar uma aula?'],
