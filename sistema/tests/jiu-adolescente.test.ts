@@ -11,6 +11,8 @@ import {interpretarDataCt,dataLocalCt} from "../src/lib/aulas/calendario";
 test("15 anos consulta Jiu-Jitsu noturno, escolhe segunda e confirma uma única reserva real",async()=>{
  const cliente=new PGlite(),banco=drizzle(cliente),cache=new Map<string,string>();
  const redis={get:async(k:string)=>cache.get(k)??null,eval:async(_s:string,_n:number,_l:string,k:string,_t:string,v:string)=>{cache.set(k,v);return 1;}} as unknown as Redis;
+ const relogio=Date.now;
+ Date.now=()=>Date.parse("2026-11-30T09:33:00-03:00");
  try{
   await applyMigrations(banco);
   const grade=JSON.stringify((await consultarAulas(banco)).aulas);
@@ -36,5 +38,5 @@ test("15 anos consulta Jiu-Jitsu noturno, escolhe segunda e confirma uma única 
   await muay("Muay Thai à noite",{acao:"consultar",modalidade:"Muay Thai",idade:15});
   assert.equal(JSON.parse(cache.get("atendeia:{evolution}:cadastro-aula:muay15")!).opcoes.length>0,true);
   assert.equal(JSON.stringify((await consultarAulas(banco)).aulas),grade);
- }finally{await cliente.close();}
+ }finally{Date.now=relogio;await cliente.close();}
 });
