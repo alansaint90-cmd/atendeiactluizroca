@@ -1,5 +1,6 @@
 /** Exibe poucas opções sem restringir a grade nem alterar reservas. */
-import { dataLocalCt } from "./calendario";
+import { dataLocalCt, formatarOcorrenciaCt } from "./calendario";
+import { correspondeHorario, rotuloHorario, type HorarioPedido } from "./horario-pedido";
 import { ocorrenciasAula } from "./recorrencia";
 import { elegivelParaExperimental, type AgendaAulas } from "./schema";
 import { correspondeTurno, type TurnoAula } from "./turno";
@@ -29,7 +30,7 @@ export function ocorrenciasDisponiveis(agenda: AgendaAulas, idade: number | null
   ).map(inicio => ({ aulaId: aula.id, inicio, modalidade: aula.modalidade, turma: aula.turma })));
 }
 
-export const orientacaoExperimentais = "APRESENTAÇÃO DE EXPERIMENTAIS: todas as aulas cadastradas podem receber experimental, incluindo Taekwondo, Muay Thai e Jiu-Jitsu, respeitando idade e disponibilidade. Não restrinja modalidades, dias ou horários pela política antiga. Use a ferramenta e apresente apenas duas opções por vez, incluindo uma à tarde quando houver turma compatível. Se o interessado não conseguir nesses horários ou pedir alternativas, consulte mais duas opções usando maisOpcoes=true, sem repetir as que acabou de oferecer. Pergunte pelo dia ou período preferido quando necessário. Nunca despeje a grade inteira. Preserve reservas existentes e o cadastro das aulas.";
+export const orientacaoExperimentais = "APRESENTAÇÃO DE EXPERIMENTAIS: todas as aulas cadastradas podem receber experimental, incluindo Taekwondo, Muay Thai e Jiu-Jitsu, respeitando idade e disponibilidade. Mostre a grade solicitada quando a pessoa só pedir informações. Para experimental sem horário definido, apresente até duas opções por vez, incluindo uma à tarde quando houver turma compatível. Se a pessoa escrever um horário, busque esse horário na agenda mesmo se ainda não foi oferecido. A hora explícita tem prioridade sobre filtros antigos de turno. Trate 18h como 18:00 e 18h15 como 18:15. Só ofereça alternativas quando o pedido exato estiver indisponível e indique a diferença. Preserve reservas existentes e o cadastro das aulas.";
 export function selecionarExperimentais<T extends { aulaId: string; inicio: string }>(opcoes: T[], mostradas: string[] = [], variarDias = false): T[] {
   const ordenadas = [...opcoes].sort((a,b)=>a.inicio.localeCompare(b.inicio));
   const unicas = ordenadas.filter((a,i)=>!mostradas.includes(a.aulaId) && ordenadas.findIndex(b=>b.aulaId===a.aulaId)===i);
@@ -50,4 +51,25 @@ export function priorizarInfantil<T extends { modalidade: string; aulaId: string
   if (idade === null || idade >= 12 || modalidade?.trim()) return opcoes;
   const taekwondo = opcoes.filter(a => a.modalidade === "Taekwondo" && !mostradas.includes(a.aulaId));
   return taekwondo.length ? taekwondo : opcoes;
+}
+
+export function oferecerHorariosPorIdade(agenda: AgendaAulas, idades: number[], filtros: {
+  turno: TurnoAula | null; modalidade: string | null; data: string | null; horario: HorarioPedido | null; anteriores: OpcaoAula[];
+}) {
+  const { turno, modalidade, data, horario, anteriores } = filtros;
+  const opcoes: OpcaoAula[] = [];
+  const agora = Date.now();
+  const horarios = idades.map(idade => {
+    const disponiveis = ocorrenciasDisponiveis(agenda, idade, turno, false, undefined, agora).filter(opcao =>
+      (!modalidade || opcao.modalidade === modalidade) && (!data || dataLocalCt(Date.parse(opcao.inicio)) === data)
+      && (!horario || correspondeHorario(opcao.inicio, horario)));
+    const outrosHorarios = disponiveis.filter(opcao => !anteriores.some(anterior => anterior.idadeParticipante === idade
+      && anterior.aulaId === opcao.aulaId && anterior.inicio === opcao.inicio));
+    const [opcao] = selecionarExperimentais(priorizarInfantil(outrosHorarios, idade, modalidade, []));
+    if (!opcao && disponiveis.length) return `Para a criança de ${idade} anos, já mostrei o horário disponível nesse período.`;
+    if (!opcao) return `Para a criança de ${idade} anos, não temos horário disponível ${horario ? `às ${rotuloHorario(horario)}` : "nesse período"}.`;
+    opcoes.push({ ...opcao, idadeParticipante: idade });
+    return `${opcoes.length}. Para a criança de ${idade} anos, temos ${opcao.modalidade} ${formatarOcorrenciaCt(opcao.inicio)}.`;
+  });
+  return { opcoes, horarios };
 }

@@ -20,7 +20,8 @@ import { identificarObjetivo, recomendarObjetivo, explicarBeneficioObjetivo, alt
 import { identificarParticipante } from "./participante";
 import { interpretarTurno, correspondeTurno, type TurnoAula } from "./turno";
 import { interpretarDataCt, dataLocalCt, rotuloDataCt, formatarOcorrenciaCt, proximaSemanaCt, type SemanaCt } from "./calendario";
-import { selecionarExperimentais, priorizarInfantil, ocorrenciasDisponiveis, PERGUNTA_HORARIOS_CRIANCAS, PERGUNTA_OUTRO_PERIODO_CRIANCAS, type OpcaoAula } from "./oferta-experimental";
+import { interpretarHorarioPedido, opcoesParaHorario, apresentarOpcoesHorario, correspondeHorario, type HorarioPedido } from "./horario-pedido";
+import { selecionarExperimentais, priorizarInfantil, ocorrenciasDisponiveis, oferecerHorariosPorIdade, PERGUNTA_HORARIOS_CRIANCAS, PERGUNTA_OUTRO_PERIODO_CRIANCAS, type OpcaoAula } from "./oferta-experimental";
 import { ZodError } from "zod";
 import { randomUUID } from "node:crypto";
 import type Redis from "ioredis";
@@ -48,6 +49,8 @@ interface Cadastro {
   participante?: "adulto" | "crianca" | "outraPessoa";
   adultoSemIdade?: boolean;
   turnoSolicitado?: TurnoAula | null;
+  horarioSolicitado?: HorarioPedido;
+  horarioEscolhidoDireto?: boolean;
   aguardandoAlteracao?: boolean;
   aguardandoAjuda?: boolean;
   opcoes: OpcaoAula[];
@@ -90,6 +93,7 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
         }
       }
       const objetivoAtual = identificarObjetivo(texto);
+      const horarioNaMensagem = interpretarHorarioPedido(texto), pedido = horarioNaMensagem === "ambiguo" ? null : horarioNaMensagem;
       const outrosDias=pediuOutrosDias(texto);
       const pediuAlternativas = outrosDias || /(?:outr[oa]s?|mais)\s+(?:hor[aá]rios?|op[cç][aã]o|op[cç][oõ]es|alternativas?)|n[aã]o (?:posso|consigo|d[aá]|serve)|dif[ií]cil/iu.test(texto);
       const idadesDasCriancas = idadesDeCriancasInformadas(texto);
@@ -113,8 +117,10 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
       const respostaInformativa = responderDuvidaCt(texto,cadastro.assuntoInformativo,cadastro.consulta?.modalidade);
       const duvida = indicacao.sedentario && respostaInformativa?.assunto === "adaptacao" && !respostaInformativa.convidarExperimental
         ? null : respostaInformativa;
+      if (horarioNaMensagem === "ambiguo" && !duvida) return "Qual desses horários você quer que eu confira primeiro?";
       if (!acao && !duvida && !cadastro.remarcacao && (idadesDasCriancas.length || cadastro.idadesParaConsulta && !cadastro.confirmada && !idadeInformada && (
         interpretarTurno(texto) !== undefined || modalidadeMencionada(texto) || pediuAlternativas || interpretarDataCt(texto)
+        || pedido && (!pedido.escolher || escolherHorario(texto,cadastro.opcoes) === null)
       ))) {
         const idades = idadesDasCriancas.length ? idadesDasCriancas : cadastro.idadesParaConsulta!;
         if (idades.length > 6) return "Quais são as idades das primeiras crianças para quem você quer consultar horário?";
@@ -123,23 +129,12 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
         if (dataAtual?.tipo === "invalida") return dataAtual.mensagem;
         const turnoAtual = interpretarTurno(texto);
         if (turnoAtual === "ambiguo") return "Vocês preferem de manhã, à tarde ou à noite?";
-        const turno = turnoAtual !== undefined ? turnoAtual : cadastro.turnoSolicitado ?? null;
+        const turno = pedido ? null : turnoAtual !== undefined ? turnoAtual : cadastro.turnoSolicitado ?? null;
         const data = dataAtual?.data ?? (outrosDias ? null : cadastro.dataSolicitada ?? null);
         const modalidade = modalidadeMencionada(texto) ?? (cadastro.participante === "crianca" ? cadastro.modalidadePreferida ?? cadastro.consulta?.modalidade ?? null : null);
-        const agenda = await consultarAulas(banco), agora = Date.now();
-        const opcoes: OpcaoAula[] = [];
         const manterAlternativas = pediuAlternativas && !idadesDasCriancas.length && turno === cadastro.turnoSolicitado && modalidade === cadastro.modalidadePreferida;
-        const horarios = idades.map(idade => {
-          const disponiveis = ocorrenciasDisponiveis(agenda, idade, turno, false, undefined, agora)
-            .filter(opcao => (!modalidade || opcao.modalidade === modalidade) && (!data || dataLocalCt(Date.parse(opcao.inicio)) === data));
-          const mostradas = manterAlternativas ? cadastro.opcoes.filter(opcao => opcao.idadeParticipante === idade) : [];
-          const outrosHorarios = disponiveis.filter(opcao => !mostradas.some(anterior => anterior.aulaId === opcao.aulaId && anterior.inicio === opcao.inicio));
-          const [opcao] = selecionarExperimentais(priorizarInfantil(outrosHorarios, idade, modalidade, []));
-          if (!opcao && disponiveis.length) return `Para a criança de ${idade} anos, já mostrei o horário disponível nesse período.`;
-          if (!opcao) return `Para a criança de ${idade} anos, não temos horário disponível nesse período.`;
-          opcoes.push({...opcao,idadeParticipante:idade});
-          return `${opcoes.length}. Para a criança de ${idade} anos, temos ${opcao.modalidade} ${formatarOcorrenciaCt(opcao.inicio)}.`;
-        });
+        const { opcoes, horarios } = oferecerHorariosPorIdade(await consultarAulas(banco), idades,
+          { turno, modalidade, data, horario:pedido, anteriores:manterAlternativas ? cadastro.opcoes : [] });
         await salvar({participante:"crianca",idadesParaConsulta:idades,opcoes,modalidadePreferida:modalidade,
           turnoSolicitado:turno,dataSolicitada:data,consulta:{modalidade,idade:null,mostradas:[]}});
         return `${horarios.join("\n")}\n\n${opcoes.length ? PERGUNTA_HORARIOS_CRIANCAS : PERGUNTA_OUTRO_PERIODO_CRIANCAS}`;
@@ -156,10 +151,11 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
         return resposta;
       }
       const modalidadeGrade=modalidadeMencionada(texto) ?? cadastro.modalidadePreferida ?? cadastro.modalidadePendente ?? cadastro.consulta?.modalidade ?? null;
-      const gradeDoDia=Boolean(modalidadeGrade) && perguntaGradeDia(texto);
-      if (!duvida && !acao && (pedidoGradeInformativa(texto) || gradeDoDia) && (!/^(?:todos|todas)[!.\s]*$/iu.test(texto.trim()) || cadastro.consulta && !cadastro.assuntoInformativo)) {
+      const dataGrade = interpretarDataCt(texto);
+      const gradeDoDia=(Boolean(modalidadeGrade) || dataGrade?.tipo === "data" && new Date(`${dataGrade.data}T12:00:00Z`).getUTCDay()===0) && perguntaGradeDia(texto);
+      if (!duvida && !acao && (pedido ? !pedido.escolher : pedidoGradeInformativa(texto) || gradeDoDia) && (!/^(?:todos|todas)[!.\s]*$/iu.test(texto.trim()) || cadastro.consulta && !cadastro.assuntoInformativo)) {
         const modalidade=modalidadeGrade;
-        const turno=interpretarTurno(texto),data=interpretarDataCt(texto);
+        const turno=interpretarTurno(texto),data=dataGrade;
         const agenda=await consultarAulas(banco);
         const agora = Date.now();
         const temReserva = agenda.reservas.some(reserva => {
@@ -170,7 +166,7 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
         const pergunta = cadastro.remarcacao || temReserva ? PERGUNTA_AJUDA_CT : PERGUNTA_AGENDAR_EXPERIMENTAL;
         const resposta=apresentarGradeInformativa(agenda.aulas,texto,modalidade,pergunta);
         if(turno!=="ambiguo" && (!data || data.tipo==="data")) await salvar({...cadastro,assuntoInformativo:undefined,
-          aguardandoRetomada:resposta.endsWith(PERGUNTA_AGENDAR_EXPERIMENTAL),consultaPorDia:false,
+          aguardandoRetomada:resposta.endsWith(PERGUNTA_AGENDAR_EXPERIMENTAL),consultaPorDia:false,horarioSolicitado:pedido ?? undefined,horarioEscolhidoDireto:undefined,
           modalidadePreferida:modalidade,modalidadePendente:modalidade ?? undefined,objetivo:undefined,objetivoExplicado:undefined,
           opcoes:[],opcaoEscolhida:undefined,...(!cadastro.confirmada ? {reserva:undefined}:{}),dataAlternativa:undefined,
           dataSolicitada:data?.data ?? null,turnoSolicitado:turno ?? null,
@@ -214,7 +210,7 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
         }
         if (/^(?:n[aã]o(?:,? obrigad[oa])?|agora n[aã]o)[.!\s]*$/iu.test(texto.trim())) return "Tudo bem! Se quiser continuar depois, é só me chamar.";
       }
-      if (!acao && outrosDias && cadastro.consulta && !cadastro.confirmada) {
+      if (!acao && !pedido && outrosDias && cadastro.consulta && !cadastro.confirmada) {
         const turno=interpretarTurno(texto);
         if (turno === "ambiguo") return "Você prefere de manhã, à tarde ou à noite?";
         cadastro={...cadastro,dataSolicitada:null,dataAlternativa:undefined,reserva:undefined,opcaoEscolhida:undefined,
@@ -245,6 +241,7 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
           participante:participanteAtual,
           adultoSemIdade:participanteAtual === "adulto" && !idadeInformada && !(primeiraIdentificacao && cadastro.consulta?.idade != null),
           turnoSolicitado:novoTurno === "ambiguo" ? null : novoTurno !== undefined ? novoTurno : primeiraIdentificacao ? cadastro.turnoSolicitado : undefined,
+          horarioSolicitado:primeiraIdentificacao ? cadastro.horarioSolicitado : undefined,
           dataSolicitada:novaData?.tipo === "data" ? novaData.data : primeiraIdentificacao ? cadastro.dataSolicitada : null,
         };
         await salvar(cadastro);
@@ -253,6 +250,8 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
         cadastro={...cadastro,adultoSemIdade:false,consulta:{...cadastro.consulta,modalidade:cadastro.consulta?.modalidade ?? cadastro.modalidadePreferida ?? null,idade:Number(idadeInformada[1]),mostradas:cadastro.consulta?.mostradas ?? []}};
         await salvar(cadastro);
       }
+      if (!acao && !cadastro.confirmada && !cadastro.idadesParaConsulta?.length && (pedido || cadastro.horarioSolicitado && (participanteAtual || idadeInformada)))
+        return atender(texto,{acao:"consultar",modalidade:modalidadeGrade,idade:cadastro.consulta?.idade ?? null});
       if (!acao && (indicacao.opcoes || indicacao.sedentario || idadeInformada && Number(idadeInformada[1]) >= 16 && !cadastro.consulta?.modalidade && !cadastro.opcoes.length && !cadastro.confirmada)
         && !interesse.modalidade && !perguntaGradeDia(texto)) {
         const idade = cadastro.consulta?.idade ?? null;
@@ -288,9 +287,9 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
       if (!acao && turnoAtual !== undefined) { cadastro.turnoSolicitado = turnoAtual; await salvar(cadastro); }
       if (!acao && turnoAtual !== undefined && cadastro.consulta && !cadastro.confirmada && !/remarc|cancel/iu.test(texto)) return atender(texto, {acao:"consultar",modalidade:cadastro.consulta.modalidade,idade:cadastro.consulta.idade,maisOpcoes:pediuAlternativas});
       const perguntaCalendario = /(?:que|qual)\s+(?:dia|data)|qual\s+(?:é|e)\s+(?:o dia|a data)/iu.test(texto) && !/agendar|marcar|aula|experimental|treinar|treino|hor[aá]rio/iu.test(texto);
-      const semanaAtual = cadastro.remarcacao ? proximaSemanaCt(texto) : undefined;
+      const semanaAtual = cadastro.remarcacao || pedido ? proximaSemanaCt(texto) : undefined;
       const semanaContexto = semanaAtual ?? cadastro.semanaSolicitada;
-      const dataAtual = perguntaCalendario || outrosDias ? null : interpretarDataCt(texto, Date.now(), semanaContexto);
+      const dataAtual = perguntaCalendario || outrosDias && !pedido ? null : interpretarDataCt(texto, Date.now(), semanaContexto);
       if (dataAtual?.tipo === "ambigua") return `Você mencionou mais de uma data: ${dataAtual.datas.map(rotuloDataCt).join(" ou ")}. Qual delas você prefere?`;
       if (dataAtual?.tipo === "invalida") return dataAtual.mensagem;
       if (!acao && /(?:outr[oa]s? (?:datas?|dias?)|qualquer dia|sem prefer[eê]ncia de data)/iu.test(texto)) { cadastro.dataSolicitada = null; await salvar(cadastro); }
@@ -333,7 +332,7 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
             if (opcao.agendada) return "Esse horário já está reservado. Qual a opção para a outra criança?";
             if (!correspondeTurno(opcao.inicio,cadastro.turnoSolicitado) || Date.parse(opcao.inicio)<=Date.now()) return "Vou precisar consultar de novo esse horário antes de seguir.";
             if (cadastro.dataAlternativa) cadastro={...cadastro,dataSolicitada:dataLocalCt(Date.parse(opcao.inicio)),dataAlternativa:undefined};
-            await salvar({...cadastro,modalidadePendente:undefined,opcaoEscolhida:escolha,
+            await salvar({...cadastro,modalidadePendente:undefined,horarioSolicitado:undefined,opcaoEscolhida:escolha,
               ...(haOutraCrianca ? {confirmada:undefined,reserva:undefined} : {})});
             if(cadastro.remarcacao) {
               const r=cadastro.remarcacao;
@@ -374,6 +373,7 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
         const recomendacao = recomendarObjetivo(objetivo, idade, cadastro.participante === "crianca");
         const preferida = modalidadeMencionada(texto) ?? cadastro.modalidadePreferida ?? null;
         const modalidade = preferida ?? (objetivo ? recomendacao?.modalidade ?? dados.modalidade : cadastro.consulta?.modalidade ?? dados.modalidade ?? null);
+        const horario = pedido ?? (turnoAtual === undefined && (!pediuAlternativas || outrosDias) ? cadastro.horarioSolicitado : undefined);
         if (modalidade === "Muay Thai" && idade !== null && idade < 14) {
           await salvar({...cadastro,assuntoInformativo:'idadeMuay',opcoes:[],opcaoEscolhida:undefined,
             ...(!cadastro.confirmada ? {reserva:undefined}:{}),consulta:{...cadastro.consulta,modalidade,idade,mostradas:[]}});
@@ -383,7 +383,7 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
         let introducao = objetivo && modalidade && (objetivoAtual || cadastro.objetivoExplicado !== chaveExplicacao) ? explicarBeneficioObjetivo(objetivo,modalidade,idade,cadastro.participante === "crianca") : "";
         const adultoSemIdade = idade === null && (cadastro.adultoSemIdade || cadastro.participante !== "crianca" && dados.adultoSemIdade === true);
         if (idade === null && !adultoSemIdade) {
-          await salvar({...cadastro,objetivo,modalidadePendente:interesse.modalidade ?? cadastro.modalidadePendente,modalidadePreferida:preferida,turnoSolicitado:turnoAtual !== undefined ? turnoAtual : cadastro.turnoSolicitado,dataSolicitada:dataAtual?.tipo === "data" ? dataAtual.data : cadastro.dataSolicitada,consulta:{modalidade,idade,mostradas:[]}});
+          await salvar({...cadastro,objetivo,horarioSolicitado:horario ?? undefined,modalidadePendente:interesse.modalidade ?? cadastro.modalidadePendente,modalidadePreferida:preferida,turnoSolicitado:turnoAtual !== undefined ? turnoAtual : cadastro.turnoSolicitado,dataSolicitada:dataAtual?.tipo === "data" ? dataAtual.data : cadastro.dataSolicitada,consulta:{modalidade,idade,mostradas:[]}});
           if (cadastro.consultaPorDia && dataAtual?.tipo === "data") {
             const modalidades=[...new Set(agenda.aulas.filter(a=>ocorrenciasAula(a).some(inicio=>dataLocalCt(Date.parse(inicio))===dataAtual.data)).map(a=>a.modalidade))];
             return (modalidades.length ? `Nesse dia temos ${modalidades.join(", ")}!\n\n` : "") + (cadastro.participante === "crianca" ? "Qual é a idade de quem vai fazer a aula?" : "A aula é para você ou para outra pessoa?");
@@ -398,7 +398,7 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
         const semana = semanaContexto && (!data || data >= semanaContexto.inicio && data < semanaContexto.fimExclusivo) ? semanaContexto : undefined;
         if (data && data < dataLocalCt()) return "A data que estávamos consultando já passou. Qual data futura você prefere?";
         if (semana && semana.fimExclusivo <= dataLocalCt()) return "Esse período já passou. Qual outra semana ou dia funciona pra você?";
-        const turno = turnoAtual !== undefined ? turnoAtual : cadastro.turnoSolicitado ?? dados.turno ?? null;
+        const turno = horario ? null : turnoAtual !== undefined ? turnoAtual : cadastro.turnoSolicitado ?? dados.turno ?? null;
         const mostradas = maisOpcoes && semana?.inicio === cadastro.semanaSolicitada?.inicio && turno === (cadastro.consulta?.turno ?? null) && data === (cadastro.consulta?.data ?? null) && normalizar(modalidade ?? "") === normalizar(cadastro.consulta?.modalidade ?? "") && idade === cadastro.consulta?.idade ? cadastro.consulta.mostradas : [];
         const todasDisponiveis = ocorrenciasDisponiveis(agenda, idade, turno, adultoSemIdade, cadastro.remarcacao);
         const diasAnteriores=outrosDias ? new Set(cadastro.opcoes.map(a=>new Date(Date.parse(a.inicio)-3*3600000).getUTCDay())) : new Set<number>();
@@ -407,6 +407,19 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
           const dia = dataLocalCt(Date.parse(inicio));
           return dia >= semana.inicio && dia < semana.fimExclusivo;
         };
+        if (horario) {
+          const compativeis = todasDisponiveis.filter(a => dentroDaSemana(a.inicio) && (!modalidade || normalizar(a.modalidade) === normalizar(modalidade))
+            && !diasAnteriores.has(new Date(Date.parse(a.inicio)-3*3600000).getUTCDay()));
+          const { opcoes, selecionar, abertura } = opcoesParaHorario(horario, compativeis, cadastro.opcoes, data, modalidade);
+          const indiceAnterior = selecionar ? cadastro.opcoes.findIndex(a => a.aulaId === opcoes[0].aulaId && Date.parse(a.inicio) === Date.parse(opcoes[0].inicio)) : -1;
+          await salvar({ ...cadastro, adultoSemIdade, horarioSolicitado:!selecionar && opcoes.some(a => correspondeHorario(a.inicio,horario)) ? horario : undefined,
+            horarioEscolhidoDireto:selecionar && indiceAnterior < 0,
+            turnoSolicitado:null, dataSolicitada:data, semanaSolicitada:semana, consultaPorDia:true, reserva:undefined, confirmada:undefined, opcaoEscolhida:undefined,
+            opcoes:indiceAnterior < 0 ? opcoes : cadastro.opcoes,
+            dataAlternativa:data && opcoes.some(a => dataLocalCt(Date.parse(a.inicio)) !== data) ? dataLocalCt(Date.parse(opcoes[0].inicio)) : undefined,
+            consulta:{ modalidade, idade, adultoSemIdade, turno:null, data, mostradas:opcoes.map(a=>a.aulaId) } });
+          return selecionar ? atender(String(indiceAnterior < 0 ? 1 : indiceAnterior + 1)) : apresentarOpcoesHorario(abertura, opcoes);
+        }
         const disponiveis=todasDisponiveis.filter(a=>dentroDaSemana(a.inicio) && (!data || dataLocalCt(Date.parse(a.inicio))===data) && !diasAnteriores.has(new Date(Date.parse(a.inicio)-3*3600000).getUTCDay()));
         let candidatas = disponiveis.filter(a => !modalidade || normalizar(a.modalidade) === normalizar(modalidade));
         let modalidadeOfertada = modalidade;
@@ -441,8 +454,9 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
         const existeModalidade = preferida && !candidatas.length && agenda.aulas.some(a=>normalizar(a.modalidade)===normalizar(preferida));
         return (introducao ? introducao+"\n\n" : "") + (existeModalidade ? `Temos aulas de ${preferida} no CT. ` : "") + resposta;
       }
-      if (cadastro.opcaoEscolhida && dados.opcao !== cadastro.opcaoEscolhida) return "Você tinha escolhido outro horário. Quer manter a escolha anterior ou mudar?";
-      const opcao = cadastro.opcoes[dados.opcao - 1];
+      const indiceEscolhido = cadastro.horarioEscolhidoDireto && cadastro.opcaoEscolhida === 1 ? 1 : dados.opcao;
+      if (cadastro.opcaoEscolhida && indiceEscolhido !== cadastro.opcaoEscolhida) return "Você tinha escolhido outro horário. Quer manter a escolha anterior ou mudar?";
+      const opcao = cadastro.opcoes[indiceEscolhido - 1];
       if (!opcao) throw new FalhaAtendimento("agenda_inconsistente");
       if (Date.parse(opcao.inicio)<=Date.now()) {
         await salvar({...cadastro,opcoes:[],opcaoEscolhida:undefined,reserva:undefined});
@@ -469,7 +483,7 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
       await salvar({...cadastro,modalidadePendente:undefined,aguardandoAlteracao:false,aguardandoAjuda:false,reserva});
       const resultado=await reservarAula(banco,reserva,systemUserId,cadastro.remarcacao);
       const opcoes = opcao.idadeParticipante != null
-        ? cadastro.opcoes.map((oferta, indice) => indice === dados.opcao - 1 ? {...oferta,agendada:true} : oferta)
+        ? cadastro.opcoes.map((oferta, indice) => indice === indiceEscolhido - 1 ? {...oferta,agendada:true} : oferta)
         : cadastro.opcoes;
       await salvar({...cadastro,remarcacao:undefined,semanaSolicitada:undefined,modalidadePendente:undefined,aguardandoAlteracao:false,aguardandoAjuda:false,reserva,confirmada:resultado.id,opcoes});
       return confirmacaoFinalAula(opcao.modalidade,opcao.inicio);

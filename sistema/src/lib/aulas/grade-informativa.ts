@@ -1,8 +1,9 @@
-import { dataLocalCt, interpretarDataCt, formatarOcorrenciaCt } from "./calendario";
+import { dataLocalCt, interpretarDataCt, formatarOcorrenciaCt, rotuloDataCt } from "./calendario";
 import { modalidadeMencionada } from "./objetivo";
 import { interpretarTurno, correspondeTurno } from "./turno";
 import type { Aula } from "./schema";
 import { aulaProgramadaCt, RESPOSTA_SABADO_CT } from "../ct/sabado";
+import { correspondeHorario, interpretarHorarioPedido, rotuloHorario } from "./horario-pedido";
 
 export function pedidoGradeInformativa(texto: string) {
   const t=texto.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim();
@@ -10,7 +11,9 @@ export function pedidoGradeInformativa(texto: string) {
   if (/^(?:todos|todas)[!.\s]*$/.test(t)) return true;
   const horarios=/\b(?:horarios?|grade|turmas?)\b/.test(t);
   return horarios && (/\b(?:todos|todas|completa|completo|semana|semanal|grade)\b/.test(t) ||
-    Boolean(modalidadeMencionada(texto)) && !/\b(?:outros?|outras?|mais)\b/.test(t) && !interpretarDataCt(texto) && interpretarTurno(texto)===undefined);
+    !/\b(?:outros?|outras?|mais)\b/.test(t) && (
+      /\b(?:qual|quais|mostre|mande|manda|passe|passa|saber)\b[^\n]{0,32}\bhorarios?\b/.test(t) && !/\bexperimentais?\b/.test(t)
+      || Boolean(modalidadeMencionada(texto)) && !interpretarDataCt(texto) && interpretarTurno(texto)===undefined));
 }
 
 const dias=["Domingo","Segunda","Terça","Quarta","Quinta","Sexta","Sábado"];
@@ -19,13 +22,15 @@ function lista(itens:string[]) {return itens.length<2 ? itens[0] : `${itens.slic
 /** Grade informativa não é oferta de vaga nem preparação de reserva. */
 export function apresentarGradeInformativa(aulas:Aula[],texto:string,modalidade:string|null,pergunta?:string) {
   const turno=interpretarTurno(texto),data=interpretarDataCt(texto);
+  const horario=interpretarHorarioPedido(texto);
   if(turno==="ambiguo") return "Você quer ver os horários da manhã, da tarde ou da noite?";
+  if(horario==="ambiguo") return "Qual horário você quer que eu confira primeiro?";
   if(data && data.tipo!=="data") return "Quais dias você quer consultar?";
   const dia=data ? new Date(`${data.data}T12:00:00Z`).getUTCDay() : null;
   const turmas=new Map<string,Map<number,string[]>>(),pontuais:string[]=[];
   for(const aula of aulas) {
     if(!aulaProgramadaCt(aula)) continue;
-    if(modalidade && aula.modalidade!==modalidade || !correspondeTurno(aula.inicio,turno ?? null)) continue;
+    if(modalidade && aula.modalidade!==modalidade || (horario ? !correspondeHorario(aula.inicio,horario) : !correspondeTurno(aula.inicio,turno ?? null))) continue;
     if(aula.diaSemana==null) {
       if(Date.parse(aula.inicio)>Date.now() && (!data || dataLocalCt(Date.parse(aula.inicio))===data.data)) pontuais.push(`${aula.modalidade} · ${aula.turma}: ${formatarOcorrenciaCt(aula.inicio)}.`);
       continue;
@@ -43,7 +48,13 @@ export function apresentarGradeInformativa(aulas:Aula[],texto:string,modalidade:
     }
     return `${turma}\n${[...grupos].map(([horas,d])=>`${lista(d).replace(/^./u,c=>c.toLocaleUpperCase("pt-BR"))}: ${horas}.`).join("\n")}`;
   });
-  if(!blocos.length && !pontuais.length)return dia===6 ? RESPOSTA_SABADO_CT : `Não há horários${modalidade ? ` de ${modalidade}` : ""} cadastrados nesse recorte. Posso te mostrar a grade de outros dias ou períodos.`;
+  if(!blocos.length && !pontuais.length) {
+    const de = modalidade ? ` de ${modalidade}` : "";
+    if (dia === 6) return RESPOSTA_SABADO_CT;
+    if (dia === 0 && !horario) return `Não temos aula${de} programada para esse domingo. O CT abre aos domingos quando há aula extra. Quer ver os horários de outro dia?`;
+    if (horario) return `Não temos aula${de} às ${rotuloHorario(horario)}${data ? ` (${rotuloDataCt(data.data)})` : ""}. Quer ver outros horários?`;
+    return `Não há horários${de} cadastrados nesse período. Posso te mostrar a grade de outros dias ou períodos?`;
+  }
   const semanal=data && !/\b(?:hoje|amanh[aã]|pr[oó]xim[ao]|que vem)\b|\d{1,2}[/-]\d{1,2}|\d{4}-\d{2}-\d{2}/iu.test(texto);
   return `Aqui estão os horários${modalidade ? ` de ${modalidade}` : ""}${data ? semanal ? "" : ` para ${data.data.slice(8,10)}/${data.data.slice(5,7)}/${data.data.slice(0,4)}` : " da semana"}:\n\n${[...blocos,...pontuais, ...(pergunta ? [pergunta] : [])].join("\n\n")}`;
 }
