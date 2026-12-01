@@ -43,7 +43,7 @@ const perguntas:[string,RegExp][]=[
  ["Se eu faltar as aulas da semana, posso repor outro dia?",/sem prazo.*mesma modalidade/],
  ["Posso cancelar a matrícula quando quiser?",/30 dias/],
  ["Quem é o professor responsável pelo CT?",/Luís Roca/],
- ["E o professor de Muay Thai?",/André Prado.*ZMT/],
+ ["E o professor de Muay Thai?",/André Prado.*ZMT.*Arley/],
  ["E de jiu-jítsu?",/André Prado/],
  ["Quantos minutos antes devo chegar?",/10 minutos/],
  ["Os pais podem acompanhar a aula infantil?",/não precisam permanecer.*uma hora/s],
@@ -51,6 +51,15 @@ const perguntas:[string,RegExp][]=[
  ["Qual o horário de atendimento humano no WhatsApp?",/Não temos horário fixo/],
 ];
 const config:AgentConfig={AI_ENABLED:"true",AI_SYSTEM_PROMPT:"Atenda o CT Luís Roca.",OPENAI_API_KEY:"sk-test-only",OPENAI_MODEL:"modelo",EVOLUTION_API_URL:"https://example.invalid",EVOLUTION_API_KEY:"teste",EVOLUTION_INSTANCE_NAME:"teste",REDIS_URL:"redis://localhost:6379",agendaAulas:true};
+
+test("identifica os professores de Muay Thai em perguntas diretas e na conversa", () => {
+ for (const pergunta of ["Quem é o professor de Muay Thai?", "Quem são os professores de Muay Thai?", "Quem dá aula de Muay Thai?"]) {
+  assert.match(responderDuvidaCt(pergunta)?.resposta ?? "", /André Prado.*Arley/, pergunta);
+ }
+ assert.match(responderDuvidaCt("E de Muay Thai?", "professores")?.resposta ?? "", /André Prado.*Arley/);
+ assert.match(responderDuvidaCt("Quem é o professor?", undefined, "Muay Thai")?.resposta ?? "", /André Prado.*Arley/);
+ assert.match(responderDuvidaCt("E de Jiu-Jitsu?", "professores")?.resposta ?? "", /^O professor de Jiu-Jitsu é André Prado, da equipe ZMT\.$/);
+});
 
 test("perguntas da Giovanna usam a base confirmada e não desviam para a agenda antiga",async()=>{
  const clock=Date.now;Date.now=()=>Date.parse("2026-11-19T22:44:00-03:00");
@@ -134,7 +143,15 @@ test("migração da base preserva personalizações, demais chatbots e a grade; 
   const migration=await readFile("src/lib/db/migrations/0023_politicas_ct_confirmadas.sql","utf8");
   const aplicar=()=>banco.transaction(async tx=>{for(const s of migration.split("--> statement-breakpoint").filter(s=>s.trim()))await tx.execute(sql.raw(s));});
   await aplicar();const primeira=await cliente.query<{configuration:typeof chatbotExample;version:number}>("SELECT configuration,version FROM atendeia_chatbots WHERE id=$1",[ct]);
-  assert.match(primeira.rows[0].configuration.context,/Texto personalizado do gestor/);assert.ok(primeira.rows[0].configuration.context.includes(CONHECIMENTO_CT));assert.equal(primeira.rows[0].configuration.transferHuman,true);
+  const registrado=primeira.rows[0].configuration;
+  assert.match(registrado.context,/Texto personalizado do gestor/);
+  assert.match(registrado.context,/CT_POLITICAS_20261119/);
+  const legado="O professor de Muay Thai e de Jiu-Jitsu é André Prado, da equipe ZMT.";
+  assert.ok(registrado.context.includes(legado),"preserva o conteúdo histórico da migração");
+  const instrucoes=montarInstrucoesDoAgente(registrado);
+  assert.match(instrucoes,/professores de Muay Thai são André Prado.*Arley/);
+  assert.ok(!instrucoes.includes(legado));
+  assert.equal(registrado.transferHuman,true);
   await aplicar();const segunda=await cliente.query<{configuration:typeof chatbotExample;version:number;enabled:boolean}>("SELECT configuration,version,enabled FROM atendeia_chatbots WHERE id=$1",[ct]);assert.equal(segunda.rows[0].version,primeira.rows[0].version);assert.equal(segunda.rows[0].enabled,false);
   const other=(await cliente.query<{configuration:typeof chatbotExample}>("SELECT configuration FROM atendeia_chatbots WHERE id=$1",[outro])).rows[0];assert.equal(other.configuration.context,"Outro contexto");assert.equal(other.configuration.transferHuman,false);
   assert.deepEqual((await consultarAulas(banco)).aulas.map(a=>({id:a.id,inicio:a.inicio,capacidade:a.capacidade,duracao:a.duracao,diaSemana:a.diaSemana})),gradeAntes);

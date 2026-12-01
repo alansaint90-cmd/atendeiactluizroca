@@ -5,6 +5,12 @@ import {respostasCt,RESPOSTA_AGENDAMENTO_PREVIO_CT,type AssuntoCt} from "./polit
 import { perguntaMuayInfantil, respostaMuayInfantil } from "./muay-infantil";
 import { equipamentosDaModalidade } from "./equipamentos";
 
+const professoresPorModalidade = new Map<string, string>([
+ ["Taekwondo", respostasCt.professorTae],
+ ["Muay Thai", respostasCt.professorMuay],
+ ["Jiu-Jitsu", respostasCt.professorJiu],
+]);
+
 /** Dúvida informativa é respondida antes de qualquer consulta ou mutação da agenda. */
 export function responderDuvidaCt(texto:string,anterior?:AssuntoCt,modalidadeContexto?:string|null):{assunto:AssuntoCt;resposta:string;convidarExperimental?:boolean}|null {
  const t=texto.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/\s+/g," ").trim();
@@ -20,10 +26,11 @@ export function responderDuvidaCt(texto:string,anterior?:AssuntoCt,modalidadeCon
    || /\b(?:agendo|marco|reservo)\b.*\b(?:antes|antecedencia|previamente)\b/.test(t)
    || t.includes("?") && /\b(?:preciso|tenho que|devo) (?:agendar|marcar|reservar)\b/.test(t);
  if (perguntaSePodeComparecer || perguntaSePrecisaAgendar) return {assunto:"agendamentoPrevio",resposta:RESPOSTA_AGENDAMENTO_PREVIO_CT};
- if (/\b(?:professor|professora|instrutor|quem ensina|quem da (?:a |as )?aulas)\b/.test(t) || /quem.*responsavel.*(?:ct|centro)/.test(t)
+ if (/\b(?:professor(?:a|es|as)?|instrutor(?:a|es|as)?|quem ensina|quem da (?:a |as )?aulas?)\b/.test(t) || /quem.*responsavel.*(?:ct|centro)/.test(t)
    || anterior==="professores" && modalidade && /^(?:e\s+(?:(?:o|a|de|do|da)\s+)*|(?:de|do|da)\s+)(?:muay(?: thai)?|jiu(?:[ -]?jitsu)?|taekwondo|tae)[?!.\s]*$/.test(t)) {
    const alvo=modalidade ?? (/responsavel.*(?:ct|centro)/.test(t)?"Taekwondo":modalidadeContexto);
-   return {assunto:"professores",resposta:alvo==="Taekwondo"?respostasCt.professorTae:alvo?respostasCt.professorLutas:`${respostasCt.professorTae} ${respostasCt.professorLutas}`};
+   const resposta = alvo ? professoresPorModalidade.get(alvo) : undefined;
+   return {assunto:"professores",resposta:resposta ?? [...professoresPorModalidade.values()].join(" ")};
  }
  if (/\b(?:documentos?|rg|ficha|autorizacao)\b/.test(t) && /matricul|precis|necess|levar|responsavel|document/.test(t)) return responder("documentos");
  if (/(?:experimental|experimentar).*(?:gratuit|paga|pago|custa|preco|valor)|(?:gratuit|preco|valor|custa).*(?:experimental)/.test(t)) return responder("experimental");
