@@ -12,7 +12,7 @@ export const respostasCt = {
  documentos:"Para a matrícula, leve o RG e preencha a ficha. Menores também precisam da autorização do responsável.",
  idadeMuay:"O Muay Thai atende adolescentes e adultos; a turma regular recebe a partir de 14 anos. Para crianças de 10 a 13, a equipe confirma antes a possibilidade de treino adaptado.",
  idadeJiu:"O Jiu-Jitsu infantil começa aos 10 anos, e também temos turmas para adultos. A indicação do horário considera a idade do participante.",
- idadeTae:"Temos Taekwondo a partir de 3 anos, com turmas infantis por idade. Para os pequenos de 3 anos, a equipe indica a turma adequada.",
+ idadeTae:`${RESPOSTA_IDADE_MINIMA_CT} No Taekwondo, a turma é definida pela faixa etária.`,
  adaptacao:"A aula é adaptada ao seu ritmo. O professor avalia sua condição e orienta os exercícios de acordo com as suas necessidades.",
  valor:"O valor inclui acompanhamento e experiência dos professores, além da flexibilidade para treinar. Depois da experimental, podemos conversar presencialmente sobre as condições.",
  reposicao:"Pode repor, sim, sem prazo definido, em aulas da mesma modalidade. Você também pode participar ocasionalmente de outra turma dessa modalidade.",
@@ -27,7 +27,8 @@ export const respostasCt = {
  horarioHumano:"Não temos horário fixo de atendimento humano no WhatsApp. Se você quiser falar com a equipe, posso encaminhar seu nome e número para que continuem o atendimento.",
 } as const;
 export const RESPOSTA_AGENDAMENTO_PREVIO_CT = "Recomendo agendar antes pra reservar seu horário e avisar o professor da sua chegada. Se preferir vir sem agendar, é só chegar no dia da aula e avisar que quer fazer uma experimental.";
-export type AssuntoCt = keyof typeof respostasCt | "professores" | "funcionamento" | "estacionamento" | "agendamentoPrevio";
+export type AssuntoCt = keyof typeof respostasCt | "professores" | "funcionamento" | "estacionamento" | "agendamentoPrevio" | "idadeCt";
 export const POLITICAS_CT = "CT_POLITICAS_20261119 — BASE OFICIAL CONFIRMADA EM 19/11/2026:\n"+
  Object.entries(respostasCt).map(([tema,resposta])=>`- ${tema}: ${resposta}`).join("\n")+
  "\nAs informações acima prevalecem sobre trechos antigos que diziam experimental paga/desconhecida, turma feminina pendente, professores sem nome, equipamentos ou documentos indefinidos. Não oferecer novo desconto nem nova experimental gratuita por modalidade. Uma experimental é por pessoa, preservando agendamentos de familiares distintos. A limitação por pessoa usa o cadastro conhecido; não inventar CPF ou pedir RG pelo chatbot para agendar. Cancelamento da matrícula não significa cancelar uma reserva de experimental. Pedido efetivo de remarcação ou cancelamento é encaminhado ao atendimento humano, sem afirmar que a alteração já foi feita. Não criar atendimento presencial ou transferência por texto livre: usar as ferramentas autorizadas. Para Muay Thai abaixo de 14 anos, encaminhar a avaliação à equipe antes de reservar; não dizer que a modalidade não existe. Não interpretar 60 anos como limite máximo oficial: adultos iniciantes são bem-vindos e o professor avalia a adaptação. Não anunciar horários de resposta humana nem promessa de atendimento imediato. Não há garantia de desconto presencial. A grade e o relógio atuais determinam a próxima aula, nunca a data antiga de uma mensagem.";
+import { RESPOSTA_IDADE_MINIMA_CT } from "./idade-minima";

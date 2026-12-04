@@ -14,7 +14,7 @@ const anuncios = new Set(GATILHOS_ANUNCIO_CT.map(normalizarAnuncio));
 export const mensagemAnuncioCt = (texto: string) => anuncios.has(normalizarAnuncio(texto));
 
 export const ABERTURA_CT = [
-  "Boas-vindas ao CT Luiz Roca! Eu sou a Luísa, assistente do Centro de Treinamento Luiz Roca. Como eu posso te ajudar?",
+  "Boas-vindas ao CT Luís Roca! Eu sou a Luísa, assistente do Centro de Treinamento Luís Roca. Como eu posso te ajudar?",
   "Você gostaria de saber sobre aulas ou agendar uma aula experimental?",
 ];
 

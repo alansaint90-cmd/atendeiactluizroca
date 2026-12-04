@@ -121,10 +121,10 @@ export async function runAgentTick(substituicoes: Partial<typeof dependenciasPad
             await dependencies.encaminharFalha(instancia,mensagem.number,telefone,codigo,await store.contactName());
             await encerrarAcompanhamentoHumano(client,token,mensagem.conversation);
           },
-          transferir: async destino => {
+          transferir: async (destino, motivo) => {
             const telefone=telefoneAlertaHumano(config.data);
             await dependencies.transferir(instancia, mensagem.number, destino);
-            if (telefone && (!Object.keys(substituicoes).length || substituicoes.encaminharFalha)) await dependencies.encaminharFalha(instancia,mensagem.number,telefone,"pedido_humano",await store.contactName());
+            if (telefone && (!Object.keys(substituicoes).length || substituicoes.encaminharFalha)) await dependencies.encaminharFalha(instancia,mensagem.number,telefone,motivo ?? "pedido_humano",await store.contactName());
             if (telefone && (!Object.keys(substituicoes).length || substituicoes.encaminharFalha)) await encerrarAcompanhamentoHumano(client, token, mensagem.conversation);
             else await pausarTransferencia(client, token, mensagem.conversation);
           },

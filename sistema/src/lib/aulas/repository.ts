@@ -21,6 +21,9 @@ export async function consultarAulas(banco: BancoSql) {
   const reservas = linhas<ReservaAula>(await banco.execute(sql`SELECT ${camposReserva} FROM atendeia_aulas_reservas WHERE ${vivos(aulasReservas)} ORDER BY created_at`));
   return { aulas: itens.map(a => ({ ...normalizar(a), inicio: new Date(a.inicio).toISOString() })), reservas: reservas.map(r => ({ ...normalizar(r), inicio: r.inicio ? new Date(r.inicio).toISOString() : null })) };
 }
+export async function reservasDoContato(banco: BancoSql, numero: string) {
+  return linhas<{ nome: string; modalidade: string; inicio: string }>(await banco.execute(sql`SELECT r.nome,a.modalidade,coalesce(r.inicio,a.inicio) inicio FROM atendeia_aulas_reservas r JOIN atendeia_aulas a ON a.id=r.aula_id WHERE r.telefone=${`+${numero}`} AND r.status='confirmada' AND r.is_deleted=false AND a.is_deleted=false AND coalesce(r.inicio,a.inicio)>now() ORDER BY coalesce(r.inicio,a.inicio) LIMIT 5`)).map(r => ({ ...r, inicio: new Date(r.inicio).toISOString() }));
+}
 export async function criarAula(banco: BancoSql, entrada: unknown, autor: string) {
   const a = aulaSchema.parse(entrada);
   if (Date.parse(a.inicio) <= Date.now()) throw new ErroDeNegocio("Cadastre uma aula em data futura.");

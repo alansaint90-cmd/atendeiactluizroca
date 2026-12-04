@@ -1,10 +1,11 @@
 import { numerosDaFala } from "../consultas/linguagem";
+import { perguntaIdadeMinimaCt } from "../ct/idade-minima";
 
 export function idadesNegadas(texto: string) {
   return [...numerosDaFala(texto).matchAll(/\bnao\s+(?:tenho|tem|possuo|possui|e|sao)\s+(\d{1,3})(?![.,/:]\d)(?=\s*(?:anos?\b|aninhos\b|[,;.!?]|$))/g)].map(m=>Number(m[1]));
 }
 
-const listaDeIdades = /(?:^|\n|\b(?:de|tem|com|idades(?: sao| de)?)\s+)(\d{1,2}(?:(?:\s+(?:anos?|aninhos))?(?:\s*[,e]\s*|\s+)\d{1,2})+)\s*(?:anos?|aninhos)\b/u;
+const listaDeIdades = /(?:^|\n|\b(?:de|tem|com|idades(?: sao| de)?)\s+|\b(?:filh[oa]s|net[oa]s|criancas),\s*)(\d{1,2}(?:(?:\s+(?:anos?|aninhos))?(?:\s*[,e]\s*|\s+)\d{1,2})+)\s*(?:anos?|aninhos)\b/u;
 
 /** Idades de participantes diferentes, sem confundir faixa, data ou horário com idade. */
 export function idadesDeCriancasInformadas(texto: string): number[] {
@@ -37,6 +38,14 @@ export function idadeParticipanteInformada(texto: string, aguardandoIdade=false)
 
 export function idadePropriaInformada(texto:string) {
   return /\b(?:eu\s+)?(?:tenho|possuo|estou com)\b|\bminha idade\b/.test(numerosDaFala(texto));
+}
+
+export function idadeEmConsultaCt(texto: string, aguardandoIdade: boolean) {
+  const idade = idadeParticipanteInformada(texto, aguardandoIdade);
+  if (idade || !perguntaIdadeMinimaCt(texto)) return idade;
+  const respostas = texto.split(/[?\n]+/u).map(trecho => idadeParticipanteInformada(trecho.trim()));
+  const idades = new Set(respostas.flatMap(resposta => resposta ? [resposta[1]] : []));
+  return idades.size === 1 ? respostas.find(resposta => resposta !== null) ?? null : null;
 }
 
 /** Só acrescenta contexto interno; a mensagem original continua no histórico. */

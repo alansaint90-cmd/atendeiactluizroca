@@ -3,6 +3,7 @@ import { modalidadeMencionada } from "./objetivo";
 import { interpretarTurno, correspondeTurno } from "./turno";
 import type { Aula } from "./schema";
 import { aulaProgramadaCt, RESPOSTA_SABADO_CT } from "../ct/sabado";
+import { abaixoDaIdadeMinimaCt, turmaParaAtendimentoCt } from "../ct/idade-minima";
 import { correspondeHorario, interpretarHorarioPedido, rotuloHorario } from "./horario-pedido";
 
 export function pedidoGradeInformativa(texto: string) {
@@ -29,14 +30,14 @@ export function apresentarGradeInformativa(aulas:Aula[],texto:string,modalidade:
   const dia=data ? new Date(`${data.data}T12:00:00Z`).getUTCDay() : null;
   const turmas=new Map<string,Map<number,string[]>>(),pontuais:string[]=[];
   for(const aula of aulas) {
-    if(!aulaProgramadaCt(aula)) continue;
+    if(!aulaProgramadaCt(aula) || abaixoDaIdadeMinimaCt(aula.idadeMaxima)) continue;
     if(modalidade && aula.modalidade!==modalidade || (horario ? !correspondeHorario(aula.inicio,horario) : !correspondeTurno(aula.inicio,turno ?? null))) continue;
     if(aula.diaSemana==null) {
-      if(Date.parse(aula.inicio)>Date.now() && (!data || dataLocalCt(Date.parse(aula.inicio))===data.data)) pontuais.push(`${aula.modalidade} · ${aula.turma}: ${formatarOcorrenciaCt(aula.inicio)}.`);
+      if(Date.parse(aula.inicio)>Date.now() && (!data || dataLocalCt(Date.parse(aula.inicio))===data.data)) pontuais.push(`${aula.modalidade} · ${turmaParaAtendimentoCt(aula.turma)}: ${formatarOcorrenciaCt(aula.inicio)}.`);
       continue;
     }
     if(dia!==null && aula.diaSemana!==dia) continue;
-    const chave=`${aula.modalidade} · ${aula.turma}`, horarios=turmas.get(chave) ?? new Map<number,string[]>();
+    const chave=`${aula.modalidade} · ${turmaParaAtendimentoCt(aula.turma)}`, horarios=turmas.get(chave) ?? new Map<number,string[]>();
     const hora=new Date(aula.inicio).toLocaleTimeString("pt-BR",{timeZone:"America/Bahia",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
     horarios.set(aula.diaSemana,[...new Set([...(horarios.get(aula.diaSemana) ?? []),hora])].sort());turmas.set(chave,horarios);
   }

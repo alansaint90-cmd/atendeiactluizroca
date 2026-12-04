@@ -16,7 +16,7 @@ export function apresentarModalidadesCt(idade: number | null, sedentario: boolea
   const inicio = sedentario ? "Qualquer uma das três pode ajudar você a sair do sedentarismo. Dá pra começar no seu ritmo.\n" : "";
 
   if (idade !== null && idade < 14) {
-    if (idade < 3) return "O Taekwondo infantil começa aos 3 anos. Quer saber como funcionam as turmas?";
+    if (abaixoDaIdadeMinimaCt(idade)) return `${RESPOSTA_IDADE_MINIMA_CT}\n\n${PERGUNTA_AJUDA_IDADE_CT}`;
     return inicio + "Para crianças, minha indicação é o Taekwondo. O treino trabalha coordenação e disciplina com atividades adaptadas à idade.\n\n" + PERGUNTA_AGENDAR_EXPERIMENTAL;
   }
 
@@ -25,3 +25,4 @@ export function apresentarModalidadesCt(idade: number | null, sedentario: boolea
     : "";
   return inicio + recomendacao + [taekwondo, muayThai, jiuJitsu].join("\n") + "\n\n" + PERGUNTA_MODALIDADES;
 }
+import { abaixoDaIdadeMinimaCt, PERGUNTA_AJUDA_IDADE_CT, RESPOSTA_IDADE_MINIMA_CT } from "./idade-minima";

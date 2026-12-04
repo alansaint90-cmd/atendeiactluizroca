@@ -4,6 +4,7 @@ import {modalidadeMencionada} from "../aulas/objetivo";
 import {respostasCt,RESPOSTA_AGENDAMENTO_PREVIO_CT,type AssuntoCt} from "./politicas";
 import { perguntaMuayInfantil, respostaMuayInfantil } from "./muay-infantil";
 import { equipamentosDaModalidade } from "./equipamentos";
+import { perguntaIdadeMinimaCt, RESPOSTA_IDADE_MINIMA_CT } from "./idade-minima";
 
 const professoresPorModalidade = new Map<string, string>([
  ["Taekwondo", respostasCt.professorTae],
@@ -53,12 +54,15 @@ export function responderDuvidaCt(texto:string,anterior?:AssuntoCt,modalidadeCon
  if (/duracao|quanto tempo.*(?:aula|treino)|(?:aula|treino).*dura/.test(t)) return responder("duracao");
  if (/horario.*(?:humano|equipe|atendente)|(?:humano|equipe|atendente).*horario|atendimento humano.*funciona/.test(t)) return responder("horarioHumano");
  if (/pouca.*resistencia|condicionamento.*(?:baixo|ruim)|adaptad|adaptar|sedentari/.test(t) && !agenda) return responder("adaptacao");
- const idade=/(?:idade minima|a partir de quantos|partir de que idade|crianca|\d+\s*anos.*(?:pode|posso|comecar|aprender)|(?:pode|posso).*(?:\d+\s*anos))/.test(t);
+ const minimo = perguntaIdadeMinimaCt(texto);
+ const idade = minimo || /(?:crianca|\d+\s*anos.*(?:pode|posso|comecar|aprender)|(?:pode|posso).*(?:\d+\s*anos))/.test(t);
+ const alvoIdade = modalidade ?? (minimo ? modalidadeContexto : null);
  if (idade && !agenda && modalidade === "Muay Thai") {
    const anos=t.match(/\b(\d{1,3})\s*anos\b/);
    if (anos && Number(anos[1]) >= 14) return {assunto:"iniciantes",resposta:"Pode começar, sim! Adolescentes e adultos iniciantes treinam nas turmas regulares, e o professor adapta o treino ao seu nível."};
  }
- if (idade && !agenda && modalidade) return responder(modalidade==="Muay Thai"?"idadeMuay":modalidade==="Jiu-Jitsu"?"idadeJiu":"idadeTae");
+ if (idade && !agenda && alvoIdade) return responder(alvoIdade==="Muay Thai"?"idadeMuay":alvoIdade==="Jiu-Jitsu"?"idadeJiu":"idadeTae");
+ if (minimo && !agenda) return {assunto:"idadeCt",resposta:RESPOSTA_IDADE_MINIMA_CT};
  if (/iniciante|nunca (?:lutei|treinei)|sem (?:ter )?praticado|sem experiencia|posso (?:comecar|aprender)/.test(t) && !agenda) return responder("iniciantes");
  if (/taxa.*matricula|taxa.*anuidade|cobram.*matricula/.test(t)) return {assunto:"documentos",resposta:"Não cobramos taxa de matrícula nem anuidade."};
  if (/forma.*pagamento|como.*pagar|cartao|pix|dinheiro/.test(t) && !agenda) return {assunto:"modalidades",resposta:"Aceitamos cartão de débito, cartão de crédito, Pix ou dinheiro."};
@@ -68,6 +72,7 @@ export function responderDuvidaCt(texto:string,anterior?:AssuntoCt,modalidadeCon
 }
 
 export function perguntaInformativaCt(texto:string) {
+ if (perguntaIdadeMinimaCt(texto)) return true;
  if(perguntaMuayInfantil(texto))return true;
  if (perguntaFuncionamentoCt(texto)) return true;
  const t=texto.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();

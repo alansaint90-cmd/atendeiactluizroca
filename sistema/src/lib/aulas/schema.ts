@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { abaixoDaIdadeMinimaCt, RESPOSTA_IDADE_MINIMA_CT } from "../ct/idade-minima";
 
 const texto = z.string().trim().min(1, "Preencha este campo.").max(150).regex(/^[^<>\x00-\x1f]+$/u, "Remova caracteres inválidos.");
 export const aulaSchema = z.strictObject({
@@ -23,6 +24,7 @@ export const formatarAula = (inicio: string) => new Date(inicio).toLocaleString(
 
 export function validarVaga(aula: Aula, aluno: AlunoDados, reservas: ReservaAula[], agora = Date.now()) {
   if (Date.parse(aula.inicio) <= agora) throw new Error("Esta aula já começou. Escolha uma data futura.");
+  if (abaixoDaIdadeMinimaCt(aluno.idade)) throw new Error(RESPOSTA_IDADE_MINIMA_CT);
   if (!elegivelParaExperimental(aula, aluno.idade, aluno.adultoSemIdade)) throw new Error("A idade do aluno não corresponde à faixa etária desta turma.");
   if (aula.capacidade !== null && reservas.filter(r => r.aulaId === aula.id && r.status === "confirmada").length >= aula.capacidade) throw new Error("Esta turma está lotada. Escolha outra aula.");
   if (reservas.some(r => r.aulaId === aula.id && r.status === "confirmada" && r.telefone === aluno.telefone && r.nome.toLocaleLowerCase("pt-BR") === aluno.nome.toLocaleLowerCase("pt-BR"))) throw new Error("Este aluno já tem uma reserva confirmada nesta aula.");
@@ -30,7 +32,7 @@ export function validarVaga(aula: Aula, aluno: AlunoDados, reservas: ReservaAula
 
 /** Adulto sem idade numérica só entra em turma geral sem limite adulto específico. */
 export function elegivelParaExperimental(aula: Aula, idade: number | null, adultoSemIdade = false) {
-  return faixaCompativel(aula,idade,adultoSemIdade) && !(idade!==null && idade>=18 && /^kids/iu.test(aula.turma)) && !(idade===3 && aula.modalidade==="Taekwondo");
+  return !abaixoDaIdadeMinimaCt(idade) && faixaCompativel(aula,idade,adultoSemIdade) && !(idade!==null && idade>=18 && /^kids/iu.test(aula.turma));
 }
 export function faixaCompativel(aula: Aula, idade: number | null, adultoSemIdade = false) {
   if (idade !== null && idade < 13 && aula.modalidade === "Taekwondo" && aula.turma === "Geral") return false;

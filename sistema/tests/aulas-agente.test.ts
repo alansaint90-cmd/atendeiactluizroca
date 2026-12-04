@@ -113,8 +113,9 @@ test("grade semanal, reserva real, confirmação e memória do agendamento", asy
     assert.equal(await confirmarAntigo("não"),null);
     assert.equal((await reservasDoContato(banco,"5571666666666")).length,1,"preserva a reserva antiga de Jiu-Jitsu");
     const menor=agendaAulasDoAgente(banco,redisCadastro(),"lease","conversa-b","5571888888888",async()=>true);
-    await menor("Taekwondo para 3 anos",{acao:"consultar",modalidade:"Taekwondo",idade:3});
-    assert.match((await menor("Taekwondo para 3 anos",{acao:"consultar",modalidade:"Taekwondo",idade:3}))!, /Poxa, infelizmente ainda não temos turma/);
+    const idadeMinima = (await menor("Taekwondo para 3 anos",{acao:"consultar",modalidade:"Taekwondo",idade:3}))!;
+    assert.match(idadeMinima, /CT Luís Roca, temos turmas a partir de 5 anos/);
+    assert.doesNotMatch(idadeMinima, /outro horário/);
   } finally { await cliente.close(); }
 });
 

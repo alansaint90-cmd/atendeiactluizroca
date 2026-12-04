@@ -1,4 +1,5 @@
 import { PERGUNTA_RETOMADA_AGENDAMENTO } from '../ct/equipamentos';
+import { PERGUNTA_AJUDA_IDADE_CT } from '../ct/idade-minima';
 import { PERGUNTA_AGENDAR_EXPERIMENTAL, PERGUNTA_MODALIDADES } from '../ct/modalidades';
 import { PERGUNTA_AJUDA_CT, PERGUNTA_FAZER_AGENDAMENTO_CT, PERGUNTA_MATRICULA_CT, PERGUNTA_VISITA_CT } from '../ct/proximo-passo';
 import { PERGUNTA_HORARIOS_CRIANCAS, PERGUNTA_OUTRO_PERIODO_CRIANCAS } from '../aulas/oferta-experimental';
@@ -22,7 +23,7 @@ export function dividirResposta(texto: string, limite = 450): string[] {
 export function mensagensDaAula(texto: string): string[] {
   if (texto.startsWith("Aqui estão os horários")) return mensagensInformativasCt(texto);
   if ([PERGUNTA_HORARIOS_CRIANCAS, PERGUNTA_OUTRO_PERIODO_CRIANCAS].some(pergunta => texto.endsWith(`\n\n${pergunta}`))) return mensagensInformativasCt(texto);
-  const perguntasSeparadas = [PERGUNTA_RETOMADA_AGENDAMENTO, PERGUNTA_AGENDAR_EXPERIMENTAL, PERGUNTA_MODALIDADES, PERGUNTA_AJUDA_CT, PERGUNTA_FAZER_AGENDAMENTO_CT, PERGUNTA_MATRICULA_CT, PERGUNTA_VISITA_CT];
+  const perguntasSeparadas = [PERGUNTA_RETOMADA_AGENDAMENTO, PERGUNTA_AGENDAR_EXPERIMENTAL, PERGUNTA_MODALIDADES, PERGUNTA_AJUDA_CT, PERGUNTA_FAZER_AGENDAMENTO_CT, PERGUNTA_MATRICULA_CT, PERGUNTA_VISITA_CT, PERGUNTA_AJUDA_IDADE_CT];
   if (perguntasSeparadas.some(pergunta => texto.endsWith(`\n\n${pergunta}`))) {
     return texto.split("\n\n").flatMap(parte => dividirResposta(parte));
   }

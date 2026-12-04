@@ -3,12 +3,13 @@ import { z } from "zod";
 import { linhas, type BancoSql } from "../db/porta";
 import { systemUserId } from "../db/bootstrap";
 import type { AgentConfig } from "./config";
+import { instanciaDoCt } from "../ct/recepcao";
 
 export class FalhaAtendimento extends Error {
   constructor(public readonly code: string) { super(code); }
 }
 export function telefoneAlertaHumano(config: Pick<AgentConfig,"EVOLUTION_INSTANCE_NAME"|"AI_HUMAN_ALERT_PHONE">) {
-  return config.AI_HUMAN_ALERT_PHONE || (config.EVOLUTION_INSTANCE_NAME === "ctluizroca" ? "+5571986639830" : null);
+  return config.AI_HUMAN_ALERT_PHONE || (instanciaDoCt(config.EVOLUTION_INSTANCE_NAME) ? "+5571986639830" : null);
 }
 const motivos: Record<string,string> = {
   contexto_idade_contraditorio: "O cliente corrigiu uma idade que estava sendo usada no atendimento.",
@@ -16,6 +17,7 @@ const motivos: Record<string,string> = {
   agenda_inconsistente: "A opção da agenda precisa ser conferida pela equipe.",
   muay_adaptado: "Avaliar treino adaptado de Muay Thai para menor de 14 anos antes de reservar.",
   pedido_humano: "O cliente foi encaminhado para atendimento humano.",
+  duvida_sem_resposta: "O cliente tem uma dúvida que precisa ser respondida pelo professor responsável.",
 };
 // A trava da conversa torna pausa, alerta e auditoria uma única operação idempotente.
 export async function encaminharFalhaHumana(banco: BancoSql, instancia: string, numero: string, telefone: string, codigo: string, nomeInformado?: string|null) {

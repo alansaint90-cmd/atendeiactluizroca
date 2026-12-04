@@ -3,6 +3,7 @@ import { dataLocalCt, formatarOcorrenciaCt } from "./calendario";
 import { correspondeHorario, rotuloHorario, type HorarioPedido } from "./horario-pedido";
 import { ocorrenciasAula } from "./recorrencia";
 import { elegivelParaExperimental, type AgendaAulas } from "./schema";
+import { abaixoDaIdadeMinimaCt, IDADE_MINIMA_CT, turmaParaAtendimentoCt } from "../ct/idade-minima";
 import { correspondeTurno, type TurnoAula } from "./turno";
 
 export const PERGUNTA_HORARIOS_CRIANCAS = "Qual o melhor horário pra vocês?";
@@ -27,7 +28,7 @@ export function ocorrenciasDisponiveis(agenda: AgendaAulas, idade: number | null
     (aula.capacidade === null || agenda.reservas.filter(r =>
       r.aulaId === aula.id && r.status === "confirmada" && (!r.inicio || Date.parse(r.inicio) === Date.parse(inicio))
     ).length < aula.capacidade)
-  ).map(inicio => ({ aulaId: aula.id, inicio, modalidade: aula.modalidade, turma: aula.turma })));
+  ).map(inicio => ({ aulaId: aula.id, inicio, modalidade: aula.modalidade, turma: turmaParaAtendimentoCt(aula.turma) })));
 }
 
 export const orientacaoExperimentais = "APRESENTAÇÃO DE EXPERIMENTAIS: todas as aulas cadastradas podem receber experimental, incluindo Taekwondo, Muay Thai e Jiu-Jitsu, respeitando idade e disponibilidade. Mostre a grade solicitada quando a pessoa só pedir informações. Para experimental sem horário definido, apresente até duas opções por vez, incluindo uma à tarde quando houver turma compatível. Se a pessoa escrever um horário, busque esse horário na agenda mesmo se ainda não foi oferecido. A hora explícita tem prioridade sobre filtros antigos de turno. Trate 18h como 18:00 e 18h15 como 18:15. Só ofereça alternativas quando o pedido exato estiver indisponível e indique a diferença. Preserve reservas existentes e o cadastro das aulas.";
@@ -61,6 +62,7 @@ export function oferecerHorariosPorIdade(agenda: AgendaAulas, idades: number[], 
   const opcoes: OpcaoAula[] = [];
   const agora = Date.now();
   const horarios = idades.map(idade => {
+    if (abaixoDaIdadeMinimaCt(idade)) return `Para a criança de ${idade} anos, as turmas do CT começam aos ${IDADE_MINIMA_CT} anos.`;
     const disponiveis = ocorrenciasDisponiveis(agenda, idade, turno, false, undefined, agora).filter(opcao =>
       (!modalidade || opcao.modalidade === modalidade) && (!data || dataLocalCt(Date.parse(opcao.inicio)) === data)
       && (!horario || correspondeHorario(opcao.inicio, horario)) && (!diaValido || diaValido(opcao.inicio)));

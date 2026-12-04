@@ -3,7 +3,8 @@ import { apresentarModalidadesCt, pedidoIndicacaoCt, PERGUNTA_AGENDAR_EXPERIMENT
 import { PERGUNTA_AJUDA_CT, proximoPassoCt } from "../ct/proximo-passo";
 import { perguntaMuayInfantil, respostaMuayInfantil } from "../ct/muay-infantil";
 import { cancelamentoDoAgente } from "./cancelamento-agente";
-import type { CadastroAulaAgente as Cadastro } from "./cadastro-agente";
+import { cadastroAbaixoDaIdadeMinima, type CadastroAulaAgente as Cadastro } from "./cadastro-agente";
+import { abaixoDaIdadeMinimaCt, PERGUNTA_AJUDA_IDADE_CT, RESPOSTA_IDADE_MINIMA_CT } from "../ct/idade-minima";
 import { aulaProgramadaCt, consultaSabadoCt, RESPOSTA_SABADO_CT } from "../ct/sabado";
 import { confirmacaoFinalAula } from "./confirmacao-final";
 import { diaDisponivel, pediuOutrosDias, recusaDeDia } from "./outros-dias";
@@ -11,7 +12,7 @@ import { pedidoGradeInformativa, apresentarGradeInformativa } from "./grade-info
 import { funcionamentoNoDiaCt } from "../ct/funcionamento";
 import { perguntaGradeDia } from "./aceite-consulta";
 import { limparNomeParticipante } from "./nome-participante";
-import { idadeParticipanteInformada, idadePropriaInformada, idadesDeCriancasInformadas, idadesNegadas } from "./idade-informada";
+import { idadeEmConsultaCt, idadePropriaInformada, idadesDeCriancasInformadas, idadesNegadas } from "./idade-informada";
 import { FalhaAtendimento } from "../agent/falha-humana";
 import { escolherHorario } from "./escolha";
 import { aberturaHorarios, semHorarios } from "./apresentacao";
@@ -24,16 +25,15 @@ import { selecionarExperimentais, priorizarInfantil, ocorrenciasDisponiveis, ofe
 import { ZodError } from "zod";
 import { randomUUID } from "node:crypto";
 import type Redis from "ioredis";
-import { sql } from "drizzle-orm";
-import { linhas, type BancoSql } from "../db/porta";
+import type { BancoSql } from "../db/porta";
 import { systemUserId } from "../db/bootstrap";
 import { ErroDeNegocio } from "../acao";
-import { consultarAulas, reservarAula } from "./repository";
+import { consultarAulas, reservarAula, reservasDoContato } from "./repository";
 import { ocorrenciasAula } from "./recorrencia";
 import { alunoSchema, elegivelParaExperimental } from "./schema";
 import { acaoAulasSchema, type AcaoAulas } from "./agente-schema";
 import { owned, agentKeys, assertResult } from "../agent/redis";
-
+export { reservasDoContato } from "./repository";
 export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: string, conversa: string, numero: string, enabled: () => Promise<boolean>) {
   const alterar=cancelamentoDoAgente(banco,client,token,conversa,numero);
   const chave = `atendeia:{evolution}:cadastro-aula:${conversa}`;
@@ -73,7 +73,7 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
       const pediuAlternativas = Boolean(recusa) || outrosDias || /(?:outr[oa]s?|mais)\s+(?:hor[aá]rios?|op[cç][aã]o|op[cç][oõ]es|alternativas?)|n[aã]o (?:posso|consigo|d[aá]|serve)|dif[ií]cil/iu.test(texto);
       const idadesDasCriancas = idadesDeCriancasInformadas(texto);
       const esperandoIdade=!cadastro.confirmada && !cadastro.reserva && !cadastro.opcoes.length && cadastro.consulta?.idade==null && cadastro.participante==='crianca';
-      const idadeInformada = idadesDasCriancas.length ? null : idadeParticipanteInformada(texto,esperandoIdade);
+      const idadeInformada = idadesDasCriancas.length ? null : idadeEmConsultaCt(texto,esperandoIdade);
       const detectado = identificarParticipante(texto) ?? (idadeInformada && !cadastro.confirmada && !cadastro.reserva && !cadastro.opcoes.length ? Number(idadeInformada[1])<18 ? "crianca" : "adulto" : null);
       const participanteAtual = detectado === "adulto" && !idadeInformada && cadastro.participanteProprio && cadastro.consulta?.idade != null && cadastro.consulta.idade < 18 && !/sou (?:o |a )?(?:pai|mae|mãe)/iu.test(texto) ? "crianca" : detectado;
       if (!acao && cadastro.consulta?.idade != null && idadesNegadas(texto).includes(cadastro.consulta.idade)) {
@@ -82,6 +82,12 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
           objetivo:undefined,opcoes:[],opcaoEscolhida:undefined,reserva:undefined,turnoSolicitado:undefined,dataSolicitada:null,
           consulta:{modalidade:cadastro.modalidadePreferida ?? null,idade:idadeInformada ? Number(idadeInformada[1]) : null,mostradas:[]}});
         throw new FalhaAtendimento("contexto_idade_contraditorio");
+      }
+      const abaixoDoMinimo = !idadesDasCriancas.length && cadastroAbaixoDaIdadeMinima(cadastro,texto,
+        idadeInformada ? Number(idadeInformada[1]) : acao?.idade ?? null, participanteAtual === "adulto" || participanteAtual === "outraPessoa");
+      if (abaixoDoMinimo) {
+        await salvar(abaixoDoMinimo);
+        return `${RESPOSTA_IDADE_MINIMA_CT}\n\n${PERGUNTA_AJUDA_IDADE_CT}`;
       }
       const idadeMuay=idadeInformada ? Number(idadeInformada[1]) : cadastro.participante==='crianca' && participanteAtual!=='adulto' ? cadastro.consulta?.idade : null;
       if(!acao && !idadesDasCriancas.length && perguntaMuayInfantil(texto,idadeMuay)) {
@@ -130,7 +136,7 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
             diaValido: inicio => diaDisponivel(inicio, cadastro.diasIndisponiveis, !recusa ? dataAtual?.data : undefined) });
         await salvar({participante:"crianca",idadesParaConsulta:idades,opcoes,modalidadePreferida:modalidade,
           turnoSolicitado:turno,dataSolicitada:data,diasIndisponiveis:cadastro.diasIndisponiveis,consulta:{modalidade,idade:null,mostradas:[]}});
-        return `${horarios.join("\n")}\n\n${opcoes.length ? PERGUNTA_HORARIOS_CRIANCAS : PERGUNTA_OUTRO_PERIODO_CRIANCAS}`;
+        return `${horarios.join("\n")}\n\n${opcoes.length ? PERGUNTA_HORARIOS_CRIANCAS : idades.every(abaixoDaIdadeMinimaCt) ? PERGUNTA_AJUDA_IDADE_CT : PERGUNTA_OUTRO_PERIODO_CRIANCAS}`;
       }
       if (!acao && !duvida && consultaSabadoCt(texto)) {
         const agenda=await consultarAulas(banco);
@@ -488,7 +494,4 @@ export function agendaAulasDoAgente(banco: BancoSql, client: Redis, token: strin
       throw erro;
     }
   };
-}
-export async function reservasDoContato(banco: BancoSql, numero: string) {
-  return linhas<{ nome: string; modalidade: string; inicio: string }>(await banco.execute(sql`SELECT r.nome,a.modalidade,coalesce(r.inicio,a.inicio) inicio FROM atendeia_aulas_reservas r JOIN atendeia_aulas a ON a.id=r.aula_id WHERE r.telefone=${`+${numero}`} AND r.status='confirmada' AND r.is_deleted=false AND a.is_deleted=false AND coalesce(r.inicio,a.inicio)>now() ORDER BY coalesce(r.inicio,a.inicio) LIMIT 5`)).map(r => ({ ...r, inicio: new Date(r.inicio).toISOString() }));
 }

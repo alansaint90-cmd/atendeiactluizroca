@@ -9,7 +9,8 @@ import { dividirResposta, mensagensDaAula, mensagensInformativasCt } from "./blo
 import type { AgentConfig } from "./config";
 import type { IncomingMessage } from "./message";
 import { digest } from "./message";
-import { ProviderError, type Turn, type RespostaGerada } from "./providers";
+import { ProviderError, type Turn, type RespostaGerada, type MotivoTransferencia } from "./providers";
+import { AVISO_DUVIDA_CT } from "../ct/encaminhar-duvida";
 import { extrairNomeInformado, instrucoesComNome, respostaComNome, personaDoAgente, mesmoNome, removerRotuloDaPersona } from "./nome";
 import { deveConsultarAgenda } from "../consultas/intencao";
 import { correspondeAoGatilho } from "./ativacao";
@@ -17,7 +18,7 @@ import { mensagensDaConsulta } from "../consultas/fluxo";
 import { ABERTURA_CT, instanciaDoCt, mensagemAnuncioCt } from "../ct/recepcao";
 import { CANCELAMENTO_CONCLUIDO } from "../aulas/orientacao-cancelamento";
 
-export interface DeliveryState { escalar?: boolean; fluxo?: {id:string;versao:number}; status: "gerando" | "gerada" | "enviando" | "enviada" | "incerta" | "falhou"; attempts: number; reply?: string; partes?: string[]; providerIds?: string[]; transcript?: string; code?: string; configHash?: string; providerId?: string; transferencia?: boolean; consulta?: boolean }
+export interface DeliveryState { escalar?: boolean; fluxo?: {id:string;versao:number}; status: "gerando" | "gerada" | "enviando" | "enviada" | "incerta" | "falhou"; attempts: number; reply?: string; partes?: string[]; providerIds?: string[]; transcript?: string; code?: string; configHash?: string; providerId?: string; transferencia?: boolean; motivoTransferencia?: MotivoTransferencia; consulta?: boolean }
 export interface ProcessingPort {
   fluxoEntrada?(texto:string):Promise<EntradaFluxo|null>;
   fluxoValido?(alvo:{id:string;versao:number}):Promise<boolean>;
@@ -30,7 +31,7 @@ export interface ProcessingPort {
   enabled(): Promise<boolean>;
   autorizarAtivacao?(gatilho: string): Promise<boolean>;
   transcribe?(config: AgentConfig, message: IncomingMessage): Promise<string>;
-  transferir?(destino: string): Promise<void>;
+  transferir?(destino: string, motivo?: MotivoTransferencia): Promise<void>;
   falhaHumana?(codigo: string): Promise<void>;
   aulaExperimental?(texto: string, acao?: AcaoAulas): Promise<string | null>;
   contextoPersistido?(): Promise<string>;
@@ -73,6 +74,7 @@ export async function processMessage(message: IncomingMessage, config: AgentConf
     await port.write({ status: "gerando", attempts, configHash, transcript });
     let reply: string;
     let transferencia = false;
+    let motivoTransferencia: MotivoTransferencia | undefined;
     let consulta = false;
     let fluxo: {id:string;versao:number}|undefined;
     let partes: string[] | undefined;
@@ -148,8 +150,10 @@ export async function processMessage(message: IncomingMessage, config: AgentConf
       } else if (typeof gerada !== "string") {
         if (!(config.atendimento?.transferHuman || (message.midia && config.atendimento?.transferMedia)) || !port.transferir) throw new ProviderError("transferencia_indisponivel");
         transferencia = true;
-        reply = config.atendimento.transferNotice.replace(/\[(?:NOME|NOME DO CLIENTE)\]|\{NOME\}/giu, nome?.split(" ")[0] ?? "").trim()
-          || "Vou encaminhar seu atendimento para nossa equipe.";
+        motivoTransferencia = "motivo" in gerada ? gerada.motivo : undefined;
+        reply = motivoTransferencia === "duvida_sem_resposta" ? AVISO_DUVIDA_CT
+          : config.atendimento.transferNotice.replace(/\[(?:NOME|NOME DO CLIENTE)\]|\{NOME\}/giu, nome?.split(" ")[0] ?? "").trim()
+            || "Vou encaminhar seu atendimento para nossa equipe.";
       } else {
         reply = partes ? gerada : removerRotuloDaPersona(respostaComNome(gerada, nome, !config.agendaAulas), persona);
         if (!partes && config.agendaAulas) partes = mensagensInformativasCt(reply);
@@ -169,7 +173,7 @@ export async function processMessage(message: IncomingMessage, config: AgentConf
       if (falhou) await escalarFalha(config,port,falha);
       return falhou ? "falhou" : "repetir";
     }
-    state = { status: "gerada", attempts, reply, partes, configHash, transcript, transferencia, consulta, fluxo };
+    state = { status: "gerada", attempts, reply, partes, configHash, transcript, transferencia, motivoTransferencia, consulta, fluxo };
     await port.write(state);
   }
   if (!await port.enabled()) return "pausada";
@@ -189,7 +193,7 @@ export async function processMessage(message: IncomingMessage, config: AgentConf
     if(state.fluxo && !await port.fluxoValido?.(state.fluxo)){await port.write({...state,status:"falhou",code:"fluxo_alterado"});return "falhou";}
     await port.write({ ...state, status: "enviando" });
     // Reserva antes de cada saída; entrega incerta nunca é repetida.
-    if (state.transferencia) await port.transferir!(config.atendimento!.destination);
+    if (state.transferencia) await port.transferir!(config.atendimento!.destination, state.motivoTransferencia);
     try {
       state.providerId = await port.send(config, message.number, partes[indice]);
       await port.registrarParte?.(state.providerId, partes[indice]);

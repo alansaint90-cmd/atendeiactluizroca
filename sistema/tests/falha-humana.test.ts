@@ -20,6 +20,8 @@ import {processarAgendamento} from "../src/lib/agendamentos/worker";
 import {listarAgendamentos} from "../src/lib/agendamentos/repository";
 import {agentKeys,agentRedis} from "../src/lib/agent/redis";
 import {encerrarAcompanhamentoHumano,pausaManualKey} from "../src/lib/agent/pausa";
+import { transferirAtendimento } from "../src/lib/operacao/transferir";
+import { AVISO_DUVIDA_CT } from "../src/lib/ct/encaminhar-duvida";
 
 const config:AgentConfig={AI_ENABLED:"true",AI_SYSTEM_PROMPT:"Atenda o aluno.",OPENAI_API_KEY:"sk-test-only",OPENAI_MODEL:"modelo",EVOLUTION_API_URL:"https://example.invalid",EVOLUTION_API_KEY:"teste",EVOLUTION_INSTANCE_NAME:"ctluizroca",REDIS_URL:"redis://localhost:6379",AI_HUMAN_ALERT_PHONE:"+5511000000099",agendaAulas:true};
 const evento={event:"messages.upsert" as const,instance:"ctluizroca",data:{pushName:"Aluno de Teste",key:{id:"teste-falha",fromMe:false,remoteJid:"5571000000001@s.whatsapp.net"},messageTimestamp:Math.floor(Date.now()/1000),message:{conversation:"Na verdade é para mim\nNão tenho 15 anos"}}};
@@ -36,6 +38,54 @@ test("idade negada não identifica menor; alerta padrão somente no CT",()=>{
  assert.equal(identificarParticipante("Na verdade é para mim. Não tenho 15 anos"),"adulto");
  assert.equal(telefoneAlertaHumano({EVOLUTION_INSTANCE_NAME:"outro-projeto"}),null);
  assert.equal(telefoneAlertaHumano({EVOLUTION_INSTANCE_NAME:"ctluizroca"}),"+5571986639830");
+ assert.equal(telefoneAlertaHumano({EVOLUTION_INSTANCE_NAME:"luizroca"}),telefoneAlertaHumano({EVOLUTION_INSTANCE_NAME:"ctluizroca"}));
+});
+
+test("dúvida sem resposta vai à equipe antes do aviso e pausa a conversa", async () => {
+ const cfg = { ...config, atendimento: { transferHuman: true, transferMedia: false,
+   destination: "Atendimento humano", transferNotice: "Aviso de transferência genérico" } };
+ const pergunta = "Qual é a medida oficial de um tatame de competição no CT?";
+ const respostaModelo = async () => Response.json({ status: "completed", output: [{
+   type:"message", content: [{ type:"output_text", text:"Não tenho essa resposta, mas vou avisar." }],
+ }] });
+ assert.equal(await generateReply({ ...config, atendimento: undefined }, [], pergunta, respostaModelo), "Não tenho essa informação agora.");
+ assert.deepEqual(await generateReply(cfg, [], pergunta, respostaModelo), { transferir: true, motivo: "duvida_sem_resposta" });
+ assert.equal(await generateReply(cfg, [], "Qual o nome do CT?", async () => Response.json({
+   status:"completed", output:[{ type:"message", content:[{ type:"output_text", text:"CT Luiz Roca" }] }],
+ })), "CT Luís Roca");
+
+ const cliente = new PGlite(), banco = drizzle(cliente);
+ try {
+  await applyMigrations(banco);
+  await receberOperacao(banco, evento);
+  const f = fixture(), avisos: string[] = [];
+  f.port.generate = (confg, historico, texto) => generateReply(confg, historico, texto, async (_url, init) => {
+    const corpo = JSON.parse(String(init?.body));
+    assert.ok(corpo.tools.some((ferramenta: { name: string }) => ferramenta.name === "encaminhar_duvida_ct"));
+    assert.match(corpo.instructions, /turmas a partir de 5 anos/);
+    return Response.json({ status: "completed", output: [{ type: "function_call", name: "encaminhar_duvida_ct", arguments: "{}" }] });
+  });
+  f.port.enabled = async () => !await atendimentoHumanoAtivo(banco,"ctluizroca",message.number);
+  f.port.transferir = async (destino, motivo) => {
+    assert.equal(motivo, "duvida_sem_resposta");
+    await transferirAtendimento(banco, cfg.EVOLUTION_INSTANCE_NAME, message.number, destino);
+    await encaminharFalhaHumana(banco, cfg.EVOLUTION_INSTANCE_NAME, message.number, cfg.AI_HUMAN_ALERT_PHONE!, motivo!);
+  };
+  f.port.send = async (_cfg, _numero, resposta) => {
+    assert.equal(await atendimentoHumanoAtivo(banco, "ctluizroca", message.number), true);
+    avisos.push(resposta);
+    return "envio-simulado";
+  };
+  assert.equal(await processMessage({ ...message, text: pergunta }, cfg, f.port), "enviada");
+  const fila = await listarAgendamentos(banco);
+  assert.deepEqual(avisos, [AVISO_DUVIDA_CT]);
+  assert.equal(fila.length, 1);
+  assert.match(fila[0].mensagem, /dúvida.*professor responsável/);
+  f.reset();
+  assert.equal(await processMessage({ ...message, identity: randomUUID(), text: "Oi" }, cfg, f.port), "pausada");
+ } finally {
+  await cliente.close();
+ }
 });
 test("falhas técnicas respeitam tentativas; contexto contraditório e envio incerto encaminham sem repetição",async()=>{
  const f=fixture();
