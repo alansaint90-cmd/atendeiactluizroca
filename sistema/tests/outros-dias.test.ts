@@ -10,7 +10,7 @@ import { systemUserId } from "../src/lib/db/bootstrap";
 import { mensagensDaAula } from "../src/lib/agent/blocos";
 import { PERGUNTA_AGENDAR_EXPERIMENTAL } from "../src/lib/ct/modalidades";
 import { PERGUNTA_AJUDA_CT } from "../src/lib/ct/proximo-passo";
-import { pediuOutrosDias } from "../src/lib/aulas/outros-dias";
+import { pediuOutrosDias, recusaDeDia } from "../src/lib/aulas/outros-dias";
 import { pedidoGradeInformativa } from "../src/lib/aulas/grade-informativa";
 
 test("pergunta sobre exclusividade do dia não é uma restrição ou confirmação",()=>{
@@ -19,6 +19,19 @@ test("pergunta sobre exclusividade do dia não é uma restrição ou confirmaç�
   for(const texto of ["Me passe os horários de Muay Thai","Todos","Quero saber o horário das aulas de Muay Thai da semana"]) assert.equal(pedidoGradeInformativa(texto),true,texto);
   assert.equal(pedidoGradeInformativa("Outros horários de Muay Thai"),false);
   assert.equal(pedidoGradeInformativa("Quero agendar Muay Thai"),false);
+});
+
+test("reconhece compromisso, dia ruim e recusa implícita, separando o dia que a pessoa aceita", () => {
+  const agora = Date.parse("2026-12-04T18:56:00-03:00");
+  assert.deepEqual(recusaDeDia("Às terças ela já tem compromisso", agora)?.bloqueios, { semana:[2], datas:[] });
+  assert.deepEqual(recusaDeDia("Na quarta, eu tenho um compromisso", agora)?.bloqueios, { semana:[3], datas:[] });
+  assert.deepEqual(recusaDeDia("Não vai dar amanhã", agora)?.bloqueios, { semana:[], datas:["2026-12-05"] });
+  assert.equal(recusaDeDia("Esse dia tá ruim pra mim, mas quinta à noite pode", agora)?.alternativa, "quinta a noite pode");
+  assert.equal(recusaDeDia("Na quarta não vai dar, pode quinta?", agora)?.alternativa, "pode quinta");
+  assert.deepEqual(recusaDeDia("Terça eu tenho compromisso. Tem na quinta?", agora)?.bloqueios.semana, [2]);
+  assert.ok(recusaDeDia("Não vai dar pra mim", agora));
+  assert.equal(recusaDeDia("Só posso quarta", agora), null);
+  assert.equal(recusaDeDia("Quarta é bom", agora), null);
 });
 
 test("só segunda e outro dia à tarde consultam quarta sem repetir a segunda nem perder o contexto",async()=>{
@@ -51,6 +64,33 @@ test("só segunda e outro dia à tarde consultam quarta sem repetir a segunda ne
     assert.doesNotMatch(esgotadas!,/não temos turma|1\./);
     cache.set(chave,original);
     assert.match((await atender("Só posso segunda"))!,/23\/11\/2026 às 15:45/);
+    for (const recusa of ["Às segundas eu já tenho compromisso", "Esse dia tá ruim pra mim", "Não vai dar pra mim"]) {
+      cache.set(chave,original);
+      const alternativa = await atender(recusa);
+      assert.match(alternativa!, /quarta-feira, 25\/11\/2026 às 15:45/, recusa);
+      assert.doesNotMatch(alternativa!, /23\/11\/2026|nome completo|agendada/, recusa);
+      const estado = JSON.parse(cache.get(chave)!);
+      assert.equal(estado.consulta.modalidade, "Muay Thai");
+      assert.equal(estado.turnoSolicitado, "tarde");
+      assert.equal(estado.dataSolicitada, null);
+    }
+    cache.set(chave,original);
+    assert.match((await atender("Segunda não vai dar, mas quarta à tarde pode"))!, /quarta-feira, 25\/11\/2026 às 15:45/);
+
+    const criancas = agendaAulasDoAgente(banco,redis,"lease","criancas-outro-dia","5571000000002",async()=>true);
+    assert.match((await criancas("Para meu filho de 9 anos"))!, /terça-feira/);
+    const semTerca = await criancas("Às terças ela já tem compromisso");
+    assert.match(semTerca!, /Taekwondo.*(?:segunda-feira|quarta-feira|quinta-feira)/);
+    assert.doesNotMatch(semTerca!, /terça-feira|nome completo|agendada/);
+    const maisOpcoes = await criancas("Tem outro dia?");
+    assert.doesNotMatch(maisOpcoes!, /terça-feira/);
+
+    const irmaos = agendaAulasDoAgente(banco,redis,"lease","irmaos-outro-dia","5571000000003",async()=>true);
+    await irmaos("Meus filhos de 6 e 10 anos");
+    const semTercaIrmaos = await irmaos("Terça não vai dar");
+    assert.match(semTercaIrmaos!, /criança de 6 anos, temos Taekwondo/);
+    assert.match(semTercaIrmaos!, /criança de 10 anos, temos Taekwondo/);
+    assert.doesNotMatch(semTercaIrmaos!, /terça-feira/);
     for(const pedido of ["Me passe os horários de Muay Thai","Todos","Quero saber o horário das aulas de Muay Thai da semana"]) {
       const antigo=JSON.parse(original);
       antigo.dataSolicitada="2026-11-26";antigo.turnoSolicitado="tarde";antigo.consulta.data="2026-11-26";antigo.consulta.turno="tarde";

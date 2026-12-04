@@ -55,14 +55,15 @@ export function priorizarInfantil<T extends { modalidade: string; aulaId: string
 
 export function oferecerHorariosPorIdade(agenda: AgendaAulas, idades: number[], filtros: {
   turno: TurnoAula | null; modalidade: string | null; data: string | null; horario: HorarioPedido | null; anteriores: OpcaoAula[];
+  diaValido?: (inicio: string) => boolean;
 }) {
-  const { turno, modalidade, data, horario, anteriores } = filtros;
+  const { turno, modalidade, data, horario, anteriores, diaValido } = filtros;
   const opcoes: OpcaoAula[] = [];
   const agora = Date.now();
   const horarios = idades.map(idade => {
     const disponiveis = ocorrenciasDisponiveis(agenda, idade, turno, false, undefined, agora).filter(opcao =>
       (!modalidade || opcao.modalidade === modalidade) && (!data || dataLocalCt(Date.parse(opcao.inicio)) === data)
-      && (!horario || correspondeHorario(opcao.inicio, horario)));
+      && (!horario || correspondeHorario(opcao.inicio, horario)) && (!diaValido || diaValido(opcao.inicio)));
     const outrosHorarios = disponiveis.filter(opcao => !anteriores.some(anterior => anterior.idadeParticipante === idade
       && anterior.aulaId === opcao.aulaId && anterior.inicio === opcao.inicio));
     const [opcao] = selecionarExperimentais(priorizarInfantil(outrosHorarios, idade, modalidade, []));

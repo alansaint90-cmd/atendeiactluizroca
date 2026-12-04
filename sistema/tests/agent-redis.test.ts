@@ -45,7 +45,7 @@ test("ecos dos dois balões da abertura não pausam a IA", { skip: !process.env.
   }
 });
 
-test("transferência pausa 30 minutos, cancela follow-up e não pausa o outro número", { skip: !process.env.TEST_REDIS_URL }, async () => {
+test("transferência pausa 180 minutos, cancela follow-up e não pausa o outro número", { skip: !process.env.TEST_REDIS_URL }, async () => {
   const url = process.env.TEST_REDIS_URL!; const alvo = new URL(url);
   assert.ok(["localhost", "127.0.0.1"].includes(alvo.hostname) && alvo.pathname === "/15");
   const client = agentRedis(url); await client.connect();
@@ -71,7 +71,7 @@ test("transferência pausa 30 minutos, cancela follow-up e não pausa o outro n�
     await runAgentTick(dependencias);
     const fimCiclo = Date.now() + 16000;
     const prazo = Number(await client.get(pausaManualKey(mensagem.conversation)));
-    assert.ok(prazo >= inicioCiclo + 30 * 60000 && prazo <= fimCiclo + 30 * 60000);
+    assert.ok(prazo >= inicioCiclo + 180 * 60_000 && prazo <= fimCiclo + 180 * 60_000);
     assert.equal(await pausaManualAtiva(client, mensagem.conversation, prazo - 1), true);
     assert.equal(await pausaManualAtiva(client, mensagem.conversation, prazo), false);
     assert.equal(await pausaManualAtiva(client, outra.conversation), false);
@@ -186,7 +186,7 @@ test("Redis real: recuperação de pendentes, Lua atômico e exclusão de envio 
   }
 });
 
-test("mensagem humana pausa a IA por 30 minutos da última saída; eco da IA não pausa", { skip: !process.env.TEST_REDIS_URL }, async () => {
+test("mensagem humana pausa a IA por 180 minutos da última saída; eco da IA não pausa", { skip: !process.env.TEST_REDIS_URL }, async () => {
   const url = process.env.TEST_REDIS_URL!;
   const target = new URL(url);
   assert.ok(["localhost", "127.0.0.1"].includes(target.hostname) && target.pathname === "/15");
@@ -349,7 +349,7 @@ test("saída manual em lote somente com LID pausa o telefone associado e cancela
     assert.equal(await pausaManualAtiva(client, digest(`outro:${telefone}`)), false);
     assert.equal(await client.get(ciclo), null);
     assert.equal(await client.zscore(followupQueue, conversation), null);
-    assert.equal(await pausaManualAtiva(client, conversation, timestamp * 1000 + 1800000), false);
+    assert.equal(await pausaManualAtiva(client, conversation, timestamp * 1000 + 180 * 60_000), false);
   } finally {
     await client.del(streamKey, ciclo, pausaManualKey(conversation), pausaManualKey(conversaLid),
       `atendeia:{evolution}:contact-alias:${conversation}`, `atendeia:{evolution}:contact-alias:${conversaLid}`);

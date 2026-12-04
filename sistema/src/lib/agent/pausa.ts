@@ -11,7 +11,7 @@ export function encerraPausaManual(texto: string) {
   return normalizarEncerramento(texto) === normalizarEncerramento(fraseRetornoManual);
 }
 export const estadoManualKey = (conversa: string) => "atendeia:{evolution}:manual-state:" + conversa;
-export const duracaoPausaManual = 30 * 60 * 1000;
+export const duracaoPausaManual = 180 * 60 * 1000;
 export async function pausarTransferencia(client: Redis, token: string, conversa: string, agora = Date.now()) {
   await assertResult(await client.eval(owned + `
     local prazo = math.max(tonumber(redis.call('GET', KEYS[2]) or '0'), tonumber(ARGV[2]))

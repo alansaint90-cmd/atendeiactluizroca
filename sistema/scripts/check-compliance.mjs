@@ -520,9 +520,9 @@ function analyzeFile(file) {
     findings.push({ level: "error", id: "pausa-atendimento", file: rel, line: 1,
       msg: "O agente e seus follow-ups precisam respeitar as conversas assumidas pela equipe." });
   }
-  if ((rel === "src/lib/agent/worker.ts" && (!/\bpausaManualAtiva\b/.test(content) || !/\bpausarTransferencia\b/.test(content))) || (rel === "src/lib/agent/pausa.ts" && !/duracaoPausaManual = 30 \* 60 \* 1000/.test(content))) {
+  if ((rel === "src/lib/agent/worker.ts" && (!/\bpausaManualAtiva\b/.test(content) || !/\bpausarTransferencia\b/.test(content))) || (rel === "src/lib/agent/pausa.ts" && !/duracaoPausaManual = 180 \* 60 \* 1000/.test(content))) {
     findings.push({ level: "error", id: "pausa-manual", file: rel, line: 1,
-      msg: "O worker deve verificar a pausa por atendimento humano antes de responder." });
+      msg: "O worker deve verificar a pausa manual de 180 minutos antes de responder." });
   }
   if ((rel === "src/lib/agent/worker.ts" && (!/settingsDaInstancia\(settings, instancia\)/.test(content) || !/dependencies.chatbot\(instancia\)/.test(content))) || (rel === "src/lib/evolution/instancias.ts" && !/EVOLUTION_THIRD_INSTANCE_NAME[\s\S]*FOLLOW_UP_THIRD_CONFIG/.test(content)) || (rel === "src/lib/agendamentos/worker.ts" && !(/settingsDaInstancia\(await configuracoes\(\), instancia\)/.test(content) || /const settingsAtuais = await configuracoes\(\);[\s\S]*settingsDaInstancia\(settingsAtuais, instancia\)/.test(content)))) {
     findings.push({ level: "error", id: "isolamento-instancias", file: rel, line: 1,
