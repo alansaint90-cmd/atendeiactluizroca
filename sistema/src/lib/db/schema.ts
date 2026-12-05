@@ -43,7 +43,7 @@ export const agendamentos = pgTable("atendeia_agendamentos", {
   codigoErro: text("codigo_erro"), version: integer("version").notNull().default(0),
   ...colunasAuditoria,
   modified_by: uuid("modified_by").notNull().references(() => users.id, { onDelete: "restrict", onUpdate: "restrict" }),
-}, t => [uniqueIndex("atendeia_agendamentos_reserva_aula_etapa").on(t.reservaAulaId,t.etapaAula), check("atendeia_agendamentos_etapa_aula",sql`${t.etapaAula} BETWEEN 0 AND 2`), index("atendeia_agendamentos_pendentes").on(t.agendadoPara).where(sql`${t.is_deleted}=false AND ${t.status}='pendente'`),
+}, t => [uniqueIndex("atendeia_agendamentos_reserva_aula_etapa").on(t.reservaAulaId,t.etapaAula), check("atendeia_agendamentos_etapa_aula",sql`${t.etapaAula} BETWEEN 0 AND 4`), index("atendeia_agendamentos_pendentes").on(t.agendadoPara).where(sql`${t.is_deleted}=false AND ${t.status}='pendente'`),
   check("atendeia_agendamentos_status", sql`${t.status} IN ('pendente','enviando','enviado','cancelado','incerto','erro')`),
   check("atendeia_agendamentos_telefone", sql`${t.telefone} ~ '^[+][1-9][0-9]{6,14}$'`)]);
 

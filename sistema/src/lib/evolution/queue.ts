@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import Redis from "ioredis";
-import { incomingMessage } from "../agent/message";
+import { digest, incomingMessage } from "../agent/message";
 import { chavesLote } from "../agent/lote";
 import type { EvolutionEvent } from "./schema";
 import { duracaoPausaManual, pausaManualKey, estadoManualKey, pausasManuaisParaEvento } from "../agent/pausa";
@@ -59,6 +59,11 @@ async function getRedis(url: string): Promise<Redis> {
 export async function enqueueEvolutionEvent(event: EvolutionEvent, url: string): Promise<"queued" | "duplicate"> {
   const client = await getRedis(url);
   return enqueueEvolutionEventWithClient(client, event);
+}
+
+export async function marcarEcoSaidaAgendada(url: string, instancia: string, provedor: string) {
+  const client = await getRedis(url);
+  await client.set(`atendeia:{evolution}:outgoing:${digest(`${instancia}:${provedor}`)}`, "1", "EX", 86400);
 }
 
 export async function enqueueEvolutionEventWithClient(client: Redis, event: EvolutionEvent): Promise<"queued" | "duplicate"> {

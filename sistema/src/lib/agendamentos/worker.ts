@@ -1,10 +1,12 @@
 import {executarCampanhas} from "../campanhas/worker";
 import { sincronizarLembretesAulas, revalidarLembreteAula } from "../aulas/lembretes";
+import { AVISO_EQUIPE, CONFIRMACAO_TITULAR, revalidarAvisoReserva, sincronizarAvisosReservaCt } from "../aulas/avisos-reserva";
 import { db } from "../db/client";
 import { ensureDatabase } from "../db/migrate";
 import { effectiveSettings } from "../settings/repository";
 import { settingsSchema, type IntegrationSettings } from "../settings/schema";
 import { followupDaInstancia, instanciasConfiguradas, settingsDaInstancia } from "../evolution/instancias";
+import { marcarEcoSaidaAgendada } from "../evolution/queue";
 import { sendReply, ProviderError } from "../agent/providers";
 import { reservarAgendamento, concluirAgendamento, type BancoAgendamentos } from "./repository";
 
@@ -28,7 +30,11 @@ async function processarChip(banco: BancoAgendamentos, settings: IntegrationSett
   if (!atual.success || JSON.stringify(atual.data) !== JSON.stringify(inicial.data)) {
     await concluirAgendamento(banco, item, "erro", "configuracao_alterada", null); return;
   }
-  if (item.reservaAulaId && !await revalidarLembreteAula(banco, item.id, followupDaInstancia(settingsAtuais,instancia))) {
+  const aviso = item.etapaAula === AVISO_EQUIPE || item.etapaAula === CONFIRMACAO_TITULAR;
+  if (aviso && !await revalidarAvisoReserva(banco, item.id, settingsAtuais)) {
+    await concluirAgendamento(banco, item, "erro", "aviso_reserva_indisponivel", null); return;
+  }
+  if (item.reservaAulaId && !aviso && !await revalidarLembreteAula(banco, item.id, followupDaInstancia(settingsAtuais,instancia))) {
     await concluirAgendamento(banco, item, "erro", "lembrete_aula_indisponivel", null); return;
   }
   let provedor: string;
@@ -36,12 +42,17 @@ async function processarChip(banco: BancoAgendamentos, settings: IntegrationSett
   catch (error) {
     await concluirAgendamento(banco, item, "incerto", error instanceof ProviderError ? error.code : "envio_incerto", null); return;
   }
+  if (aviso && settingsAtuais.REDIS_URL) {
+    // O eco de uma saída automática não deve pausar a conversa como se fosse uma intervenção humana.
+    await marcarEcoSaidaAgendada(settingsAtuais.REDIS_URL, instancia, provedor).catch(() => {});
+  }
   // Se a confirmação no banco falhar, a reserva nunca retorna para pendente.
   await concluirAgendamento(banco, item, "enviado", null, provedor);
 }
 export async function executarAgendamentos() {
   if (!process.env.DATABASE_URL) return;
   await ensureDatabase();
+  await sincronizarAvisosReservaCt(db(), await effectiveSettings());
   await processarAgendamento(db(), effectiveSettings);
   await executarCampanhas();
 }

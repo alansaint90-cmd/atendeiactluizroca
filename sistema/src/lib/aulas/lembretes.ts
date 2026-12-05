@@ -26,7 +26,7 @@ export async function sincronizarLembretesAulas(banco:BancoSql,instancia:string,
  if(instancia!==instanciaLembretesCt)return;
  config=atualizarIntervalosAulasCt(config);
  await banco.transaction(async tx=>{
-  const pendentes=linhas<{id:string;etapa:number;reserva:string;agendado:string;mensagem:string}>(await tx.execute(sql`SELECT id,etapa_aula etapa,reserva_aula_id reserva,agendado_para agendado,mensagem FROM atendeia_agendamentos WHERE instancia=${instancia} AND reserva_aula_id IS NOT NULL AND status='pendente' AND is_deleted=false`));
+  const pendentes=linhas<{id:string;etapa:number;reserva:string;agendado:string;mensagem:string}>(await tx.execute(sql`SELECT id,etapa_aula etapa,reserva_aula_id reserva,agendado_para agendado,mensagem FROM atendeia_agendamentos WHERE instancia=${instancia} AND reserva_aula_id IS NOT NULL AND etapa_aula BETWEEN 0 AND 2 AND status='pendente' AND is_deleted=false`));
   const reservas=linhas<Reserva>(await tx.execute(sql`SELECT r.id,r.nome,r.responsavel,r.idade,r.telefone,a.modalidade,coalesce(r.inicio,a.inicio) inicio,a.duracao FROM atendeia_aulas_reservas r JOIN atendeia_aulas a ON a.id=r.aula_id WHERE r.is_deleted=false AND a.is_deleted=false AND r.status='confirmada' AND coalesce(r.inicio,a.inicio)>now()-interval '2 days'`));
   for(const item of pendentes) {
    const r=reservas.find(r=>r.id===item.reserva),p=r && item.etapa>0?programacao(r,item.etapa,config):null;

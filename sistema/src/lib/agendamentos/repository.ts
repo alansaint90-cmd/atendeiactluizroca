@@ -1,4 +1,5 @@
 import { condicaoLembreteAula } from "../aulas/lembretes";
+import { condicaoAvisoReserva } from "../aulas/avisos-reserva";
 import { registrarEnvioIa } from "../operacao/atribuir-ia";
 import { sql, type SQL } from "drizzle-orm";
 import { ErroDeNegocio } from "../acao";
@@ -8,7 +9,7 @@ import { agendamentoSchema, identidadeAgendamento, validarData, type Agendamento
 interface Transacao { execute(query: SQL): PromiseLike<unknown> }
 export interface BancoAgendamentos extends Transacao { transaction<T>(work: (tx: Transacao) => Promise<T>): Promise<T> }
 function linhas<T>(result: unknown): T[] { return (Array.isArray(result) ? result : (result as { rows: T[] }).rows) as T[]; }
-const campos = sql`id,reserva_aula_id AS "reservaAulaId",telefone,instancia,mensagem,agendado_para AS "agendadoPara",status,version,codigo_erro AS "codigoErro",enviado_em AS "enviadoEm"`;
+const campos = sql`id,reserva_aula_id AS "reservaAulaId",etapa_aula AS "etapaAula",telefone,instancia,mensagem,agendado_para AS "agendadoPara",status,version,codigo_erro AS "codigoErro",enviado_em AS "enviadoEm"`;
 function normalizar(item: Agendamento): Agendamento {
   return { ...item, agendadoPara: new Date(item.agendadoPara).toISOString(), enviadoEm: item.enviadoEm ? new Date(item.enviadoEm).toISOString() : null };
 }
@@ -29,7 +30,7 @@ export async function salvarAgendamento(banco: BancoAgendamentos, entrada: unkno
     if (!ator.length) throw new ErroDeNegocio("Administrador indisponível.");
     const resultado = alvo ? await tx.execute(sql`UPDATE atendeia_agendamentos SET telefone=${dados.telefone},instancia=${dados.instancia},
       mensagem=${dados.mensagem},agendado_para=${dados.agendadoPara}::timestamptz,version=version+1,updated_at=now(),modified_by=${autor}
-      WHERE id=${alvo.id} AND version=${alvo.version} AND status='pendente' AND is_deleted=false RETURNING ${campos}`)
+      WHERE id=${alvo.id} AND version=${alvo.version} AND status='pendente' AND is_deleted=false AND reserva_aula_id IS NULL RETURNING ${campos}`)
       : await tx.execute(sql`INSERT INTO atendeia_agendamentos(id,telefone,instancia,mensagem,agendado_para,modified_by)
         VALUES(${dados.id},${dados.telefone},${dados.instancia},${dados.mensagem},${dados.agendadoPara}::timestamptz,${autor})
         ON CONFLICT(id) DO NOTHING RETURNING ${campos}`);
@@ -58,7 +59,7 @@ export async function reservarAgendamento(banco: BancoAgendamentos, instancia: s
     for (const item of antigos) await auditar(tx, item.id, "agendamento_incerto");
     const [item] = linhas<Agendamento>(await tx.execute(sql`UPDATE atendeia_agendamentos SET status='enviando',iniciado_em=now(),
       version=version+1,updated_at=now(),modified_by=${systemUserId} WHERE id=(SELECT id FROM atendeia_agendamentos
-        WHERE is_deleted=false AND status='pendente' AND instancia=${instancia} AND agendado_para<=now() AND ${condicaoLembreteAula}
+        WHERE is_deleted=false AND status='pendente' AND instancia=${instancia} AND agendado_para<=now() AND (${condicaoLembreteAula} OR ${condicaoAvisoReserva})
         ORDER BY agendado_para,id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING ${campos}`));
     if (!item) return null;
     await auditar(tx, item.id, "agendamento_iniciado"); return normalizar(item);
